@@ -13,7 +13,7 @@ style, quality gates, and guardrails for AI coding agents are enforced from the 
 
 | Milestone | Scope | State |
 |---|---|---|
-| M0 | Repository from the template, engineering levels, `FakeProvider`, logging with secret redaction, `.env.example` | In progress |
+| M0 | Repository from the template, engineering levels, `FakeProvider`, logging with secret redaction, `.env.example` | Done |
 | M1 | Data models, run store, async runner, response cache, resume, budget and `estimate`, Anthropic provider | Planned |
 | M2 | SQL sandbox, `text2sql` task, `chinook-v1` suite and its validation, execution scoring | Planned |
 | M3 | Aggregation, statistics, plots, HTML, Markdown, and CSV reports | Planned |
@@ -57,7 +57,7 @@ Run `uv run just setup-repo` once with the owner's credential after the first pu
 ## Repository layout
 
 ```text
-src/evalh/          the evalh package
+src/evalh/          the evalh package: models, providers, settings, logging
 tests/              tests of the application, the gate scripts, and the hooks
 scripts/            gate scripts (standard library only)
 .claude/            Claude Code settings, hooks, and path-scoped rules
@@ -65,6 +65,8 @@ scripts/            gate scripts (standard library only)
 docs/adr/           architecture decision records
 docs/AGENT_WORKFLOW.md  sessions, models, and guardrail layers
 docs/SECURITY.md    security model and limits of the local guardrails
+docs/ENGINEERING.md engineering levels per practice
+docs/architecture.md  layers and allowed dependencies
 ```
 
 ## Documentation
@@ -72,6 +74,8 @@ docs/SECURITY.md    security model and limits of the local guardrails
 - [Agent rules](CLAUDE.md)
 - [Agent workflow](docs/AGENT_WORKFLOW.md)
 - [Security model](docs/SECURITY.md)
+- [Engineering levels](docs/ENGINEERING.md)
+- [Architecture](docs/architecture.md)
 
 Architecture decisions inherited from agentic-repo-template:
 
@@ -88,8 +92,10 @@ Architecture decisions inherited from agentic-repo-template:
 - [ADR 0011: NuGet updates leave protected tests alone, and restore is locked explicitly](docs/adr/0011-nuget-updates-and-protected-tests.md)
 - [ADR 0012: Format edited files in a PostToolUse hook that never blocks](docs/adr/0012-formatter-hook.md)
 
-This project's own decisions start at ADR 0013; copy
-[docs/adr/0000-template.md](docs/adr/0000-template.md).
+This project's own decisions (new ones copy [docs/adr/0000-template.md](docs/adr/0000-template.md)):
+
+- [ADR 0013: One async provider protocol with typed errors and a deterministic fake](docs/adr/0013-provider-interface.md)
+- [ADR 0014: JSON logs redacted by a filter on the handler the harness installs](docs/adr/0014-logging-with-secret-redaction.md)
 
 ## License
 

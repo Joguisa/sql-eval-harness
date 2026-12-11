@@ -34,8 +34,9 @@ These rules are specific to sql-eval-harness and add to the rules above.
    documented with an empty value in `.env.example`. It is passed explicitly to the client.
    Never read, set, or export `ANTHROPIC_API_KEY`: Claude Code reads that variable and would
    bill the API instead of the subscription. Do not export the key in a shell profile.
-2. **Logging.** All log output passes through the secret redaction filter. Never log settings
-   objects, request headers, or raw client configuration.
+2. **Logging.** Configure logging only with `evalh.logging_setup.configure_logging`, which
+   redacts secrets (ADR 0014). Never log settings objects, request headers, or raw client
+   configuration.
 3. **No real API calls in tests or CI.** Tests use `FakeProvider` and versioned fixtures. Tests
    that need a real API are marked `live` and are excluded by default and in CI. Nothing may
    require a real key to pass `uv run just check`.
