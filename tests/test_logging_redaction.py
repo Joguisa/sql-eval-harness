@@ -46,9 +46,13 @@ class RecordList(logging.Handler):
 @pytest.fixture
 def root_logging() -> Iterator[logging.Logger]:
     root = logging.getLogger()
-    handlers, level = list(root.handlers), root.level
+    level = root.level
     yield root
-    root.handlers[:] = handlers
+    # pytest swaps its own capture handlers between phases, so only the handlers a test added
+    # are removed instead of restoring a snapshot.
+    for handler in list(root.handlers):
+        if isinstance(handler, RecordList) or type(handler).__module__ == "evalh.logging_setup":
+            root.removeHandler(handler)
     root.setLevel(level)
 
 
