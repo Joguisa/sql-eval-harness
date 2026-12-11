@@ -1,7 +1,7 @@
 [project]
 name = "sql-eval-harness"
 version = "0.0.0"
-description = "sql-eval-harness, created from agentic-repo-template"
+description = "Reproducible, comparable evaluation of language models on text-to-SQL"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"

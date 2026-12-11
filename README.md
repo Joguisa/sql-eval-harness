@@ -1,7 +1,27 @@
 # sql-eval-harness
 
-A Python project created from agentic-repo-template. Commit conventions, code style, quality
-gates, and guardrails for AI coding agents are enforced from the first commit.
+A command-line harness (`evalh`) that evaluates language models on text-to-SQL in a reproducible
+and comparable way. It measures execution accuracy with confidence intervals, hallucinated
+identifiers and correct abstention, and cost, latency, and consistency across repetitions. API
+models (Claude) and local models (Ollama) run under the same protocol, and a response cache
+reproduces any published report without spending credit.
+
+The project was created from agentic-repo-template (Python variant): commit conventions, code
+style, quality gates, and guardrails for AI coding agents are enforced from the first commit.
+
+## Status
+
+| Milestone | Scope | State |
+|---|---|---|
+| M0 | Repository from the template, engineering levels, `FakeProvider`, logging with secret redaction, `.env.example` | In progress |
+| M1 | Data models, run store, async runner, response cache, resume, budget and `estimate`, Anthropic provider | Planned |
+| M2 | SQL sandbox, `text2sql` task, `chinook-v1` suite and its validation, execution scoring | Planned |
+| M3 | Aggregation, statistics, plots, HTML, Markdown, and CSV reports | Planned |
+| M4 | Ollama provider, Anthropic prompt caching and Batch API, schema variants | Planned |
+| M5 | Error taxonomy, LLM-as-judge with calibration | Planned |
+| M6 | Full documentation, published fixtures, v0.1.0 | Planned |
+
+No milestone so far calls a model API; tests and CI never do.
 
 ## Getting started
 
@@ -37,7 +57,7 @@ Run `uv run just setup-repo` once with the owner's credential after the first pu
 ## Repository layout
 
 ```text
-src/app/            application code
+src/evalh/          the evalh package
 tests/              tests of the application, the gate scripts, and the hooks
 scripts/            gate scripts (standard library only)
 .claude/            Claude Code settings, hooks, and path-scoped rules
