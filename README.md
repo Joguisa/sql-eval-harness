@@ -13,7 +13,7 @@ style, quality gates, and guardrails for AI coding agents are enforced from the 
 
 | Milestone | Scope | State |
 |---|---|---|
-| M0 | Repository from the template, engineering levels, `FakeProvider`, logging with secret redaction, `.env.example` | In review |
+| M0 | Repository from the template, engineering levels, `FakeProvider`, logging with secret redaction, `.env.example` | Done |
 | M1 | Data models, run store, async runner, response cache, resume, budget and `estimate`, Anthropic provider | Planned |
 | M2 | SQL sandbox, `text2sql` task, `chinook-v1` suite and its validation, execution scoring | Planned |
 | M3 | Aggregation, statistics, plots, HTML, Markdown, and CSV reports | Planned |
