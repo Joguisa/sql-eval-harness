@@ -1,0 +1,57 @@
+[project]
+name = "app"
+version = "0.1.0"
+description = "Project generated from agentic-repo-template"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.170.35",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "B", "UP", "SIM", "C4", "PT", "RUF",
+    "ERA",  # commented-out code
+    "T20",  # print and pprint; libraries use the logger
+    "TD",   # TODO format
+    "FIX",  # TODO and FIXME markers
+    "D",    # docstrings, public API only
+]
+ignore = [
+    "D100", "D104", "D105", "D107",  # module, package, magic, and __init__ docstrings
+    "D203", "D213",                  # incompatible with the chosen google convention
+    "FIX002",                        # TODO is allowed when TD002 (author) and TD003 (issue) pass
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"

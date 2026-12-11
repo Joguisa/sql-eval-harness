@@ -1,0 +1,96 @@
+[project]
+name = "agentic-repo-template"
+version = "0.0.0"
+description = "GitHub template repository with commit, style, and agent guardrails"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["variants"]
+src = [".", "scripts", "tests", ".claude/hooks"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "B", "UP", "SIM", "C4", "PT", "RUF",
+    "ERA",  # commented-out code
+    "T20",  # print and pprint
+    "TD",   # TODO format
+    "FIX",  # TODO and FIXME markers
+    "D",    # docstrings, public API only
+]
+ignore = [
+    "D100", "D104", "D105", "D107",  # module, package, magic, and __init__ docstrings
+    "D203", "D213",                  # incompatible with the chosen google convention
+    "FIX002",                        # TODO is allowed when TD002 (author) and TD003 (issue) pass
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+"scripts/**" = ["T20"]  # command-line entry points report to stdout and stderr
+".claude/hooks/**" = ["T20"]  # the hook reports its decision on stderr
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["scripts", "tests", ".claude/hooks"]
+mypy_path = ["scripts", ".claude/hooks"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts", ".claude/hooks"]
+# The generated-project tests run their own `check` and take minutes; `just generated` runs them.
+addopts = "-ra --strict-markers -m 'not generated'"
+markers = ["generated: bootstraps a variant and runs the generated project's check"]
+
+[tool.coverage.run]
+source = ["scripts", ".claude/hooks"]
+relative_files = true
+patch = ["subprocess"]
+parallel = true
+branch = true
+
+[tool.coverage.report]
+skip_empty = true
+
+[tool.codespell]
+skip = "./.git,./.venv,./.mypy_cache,./.ruff_cache,./.pytest_cache,./.hypothesis,*.lock,packages.lock.json,bin,obj,TestResults"
+
+[tool.check-no-emoji]
+# Explicit exception list (glob patterns) for files that must contain emoji, such as test data.
+exclude = []
+
+[tool.check-test-changes]
+# Glob patterns (fnmatch, '*' crosses directories) for files protected as existing tests.
+patterns = [
+    "tests/*", "*/tests/*",
+    "test_*.py", "*/test_*.py", "*_test.py",
+    "conftest.py", "*/conftest.py",
+    # Generated from versions declared elsewhere, so a lock file cannot weaken a test (ADR 0011).
+    "!packages.lock.json", "!*/packages.lock.json",
+]
+
+[dependency-groups]
+dev = [
+    "codespell>=2.4.3",
+    "diff-cover>=12.0.0",
+    "hypothesis>=6.170.35",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+    "rust-just>=1.59.0",
+]

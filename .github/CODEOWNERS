@@ -1,0 +1,10 @@
+# Changes to the guardrails and to CI are reviewed by the owner (ADR 0006). The review is
+# enforced only when branch protection requires code owner review.
+/.github/          @Joguisa
+/.claude/          @Joguisa
+/scripts/          @Joguisa
+/CLAUDE.md         @Joguisa
+/justfile          @Joguisa
+/variant.just      @Joguisa
+/pyproject.toml    @Joguisa
+/.pre-commit-config.yaml @Joguisa

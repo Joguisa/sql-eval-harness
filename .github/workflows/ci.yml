@@ -1,0 +1,194 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    # 'edited' re-runs the gates when the title or the description changes.
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  ACTIONLINT_VERSION: 1.7.12
+  ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+
+jobs:
+  # The checkers come from the base branch and only read the pull request checkout, so a pull
+  # request that weakens a checker is still judged by the version on main (ADR 0006).
+  pr-gates:
+    name: pr-gates
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CHECKS: ${{ github.workspace }}/base/scripts
+      CONFIG: ${{ github.workspace }}/base/pyproject.toml
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    defaults:
+      run:
+        working-directory: pr
+    steps:
+      - name: Check out the base branch (trusted checkers)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Check out the pull request (data only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Write the pull request description to a file
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+
+      - name: Pull request title
+        if: ${{ !cancelled() }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python -E -s "$CHECKS/check_commit_msg.py" --title "$PR_TITLE"
+
+      # Dependabot cannot follow the branch and description conventions. The exemption keys on the
+      # pull request author, which only the Dependabot app can be, never on the account that
+      # triggered the run (ADR 0006).
+      - name: Pull request description
+        if: ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        run: python -E -s "$CHECKS/check_pr_body.py" "$RUNNER_TEMP/pr-body.md"
+
+      - name: Branch name
+        if: ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: python -E -s "$CHECKS/check_branch_name.py" "$HEAD_REF"
+
+      - name: Commit messages
+        if: ${{ !cancelled() }}
+        run: python -E -s "$CHECKS/check_commit_msg.py" --range "$BASE_SHA..$HEAD_SHA"
+
+      - name: No emoji
+        if: ${{ !cancelled() }}
+        run: python -E -s "$CHECKS/check_no_emoji.py" --config "$CONFIG"
+
+      - name: Existing tests changed only with a justification
+        if: ${{ !cancelled() }}
+        run: >-
+          python -E -s "$CHECKS/check_test_changes.py" --range "$BASE_SHA..$HEAD_SHA"
+          --body-file "$RUNNER_TEMP/pr-body.md" --config "$CONFIG"
+
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the code under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The head commit, not the merge commit, so origin/main..HEAD lists only the PR commits.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+
+      - name: Install the pinned toolchain
+        run: uv sync --frozen
+
+      - name: Write the pull request description to a file
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+
+      - name: Run every gate (uv run just check)
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            uv run --frozen just check "$RUNNER_TEMP/pr-body.md"
+          else
+            uv run --frozen just check
+          fi
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks with a pinned checksum
+        run: |
+          cd "$RUNNER_TEMP"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check --strict -
+          tar -xzf "$archive" gitleaks
+          mkdir -p gitleaks-config
+          printf '[extend]\nuseDefault = true\n' > gitleaks-config/gitleaks.toml
+
+      # The configuration and ignore file come from outside the checkout, so a pull request
+      # cannot add an allowlist, a .gitleaksignore, or gitleaks:allow comments to hide a leak.
+      - name: Scan every commit of every branch
+        run: >-
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --exit-code 1
+          --config "$RUNNER_TEMP/gitleaks-config/gitleaks.toml"
+          --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks-config"
+          --ignore-gitleaks-allow
+          --log-opts="--all"
+          .
+
+  # The official release binary instead of a PyPI wrapper: the wrapper ships only an sdist whose
+  # build runs third-party code and fetches unpinned build dependencies (ADR 0008).
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the workflows
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install actionlint with a pinned checksum
+        run: |
+          cd "$RUNNER_TEMP"
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check --strict -
+          tar -xzf "$archive" actionlint
+
+      # actionlint checks run: scripts only when shellcheck is on PATH; it is preinstalled on the
+      # runner, and printing its version fails the job if an image update ever drops it.
+      - name: Lint the workflow files
+        run: |
+          shellcheck --version
+          "$RUNNER_TEMP/actionlint" -color
