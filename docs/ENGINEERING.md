@@ -9,7 +9,7 @@ repository already enforces it.
 |---|---|---|---|
 | Clean code | 1 | `ruff` format and lint, `mypy --strict`, complexity (C901, limit 10) reported in `lint` | A public tool whose code is part of the pitch; complexity stays informational until the code base is large enough to calibrate it. |
 | SOLID | 1 | `Protocol` at the boundaries: `ModelProvider` (ADR 0013) | Dependency inversion only where the harness crosses to an external system: model APIs now; the run store, the file system, and the clock as they arrive. |
-| Architecture | 1 | Layers and allowed dependencies in [architecture.md](architecture.md) | Executable layer rules need `import-linter`, which is outside the approved stack; level 2 waits for the owner's approval of that dependency. |
+| Architecture | 1 | Layers and allowed dependencies in [architecture.md](architecture.md) | Executable layer rules need `import-linter`, which is outside the approved stack; the owner accepted level 1 for M0, and `import-linter` is re-evaluated at the end of M1 and proposed then with an ADR. |
 | Observability | 1 | JSON logs with a correlation id and mandatory secret redaction (ADR 0014) | A CLI needs no traces or health endpoints; domain metrics (cost, tokens, latency, error rate per provider) are the product itself and arrive with the runner and the reports. |
 | Security | 1 | gitleaks in pre-commit and CI, CodeQL for Python and the workflows, Dependabot updates (and alerts once the owner runs `setup-repo`) | The repository is public and runs model-generated SQL from M2 on; SBOM and image scanning do not apply to a CLI that ships no image. |
 

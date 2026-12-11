@@ -30,4 +30,5 @@ Rules:
 - Secrets reach the code only through `evalh.config.Settings`, and logs only through
   `evalh.logging_setup`.
 
-These rules are documented, not yet executed (see [ENGINEERING.md](ENGINEERING.md)).
+These rules are documented, not yet executed; executable rules are re-evaluated at the end of
+M1 (see [ENGINEERING.md](ENGINEERING.md)).
