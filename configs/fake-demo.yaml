@@ -1,0 +1,13 @@
+# Offline demonstration with the deterministic fake provider: no key, no network, no cost.
+#   uv run evalh run configs/fake-demo.yaml
+name: fake-demo
+suite: suites/smoke
+models:
+  - {provider: fake, model: fake-1, max_tokens: 64}
+axes:
+  few_shot: [0, 3]
+repetitions: 2
+concurrency: {fake: 4}
+budget:
+  max_usd_run: 0.01
+cache_mode: auto

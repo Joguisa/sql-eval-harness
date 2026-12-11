@@ -38,3 +38,7 @@ coverage.xml
 *.swp
 .DS_Store
 Thumbs.db
+
+# Run store, event logs, and response cache written by evalh.
+/runs/
+/.evalcache/

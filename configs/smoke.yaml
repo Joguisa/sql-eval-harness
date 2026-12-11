@@ -1,0 +1,21 @@
+# Live smoke test: three calls to Claude Haiku 5.5, run only by the owner.
+#   uv run evalh estimate configs/smoke.yaml
+#   uv run evalh run configs/smoke.yaml --cache-mode live
+# Expected cost about $0.0002; at most $0.0008; the cap below refuses anything above $0.01.
+name: smoke-anthropic
+suite: suites/smoke
+models:
+  - provider: anthropic
+    model: claude-haiku-5-5
+    max_tokens: 512
+    params: {effort: low}
+repetitions: 1
+concurrency: {anthropic: 1}
+requests_per_minute: {anthropic: 30}
+budget:
+  max_usd_run: 0.01
+  max_usd_day: 0.05
+cache_mode: live
+estimate:
+  expected_output_tokens: 128
+  safety_factor: 1.5
