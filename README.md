@@ -119,6 +119,7 @@ This project's own decisions (new ones copy [docs/adr/0000-template.md](docs/adr
 - [ADR 0018: Costs from a dated pricing file, estimated before the run, capped during it](docs/adr/0018-cost-estimate-and-budget.md)
 - [ADR 0019: The Anthropic adapter on the official SDK, with an explicit key and no SDK retries](docs/adr/0019-anthropic-provider.md)
 - [ADR 0020: An installable package with an `evalh` command that estimates before it spends](docs/adr/0020-installable-package-and-cli.md)
+- [ADR 0021: Check the layer rules with import-linter](docs/adr/0021-import-linter-for-layer-rules.md) (proposed)
 
 ## License
 
