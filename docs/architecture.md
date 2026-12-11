@@ -9,6 +9,7 @@ flowchart LR
     models["evalh.models<br/>request, spec, completion"]
     base["evalh.providers.base<br/>ModelProvider protocol, errors"]
     fake["evalh.providers.fake_provider<br/>FakeProvider"]
+    anthropic["evalh.providers.anthropic_provider<br/>AnthropicProvider"]
     config["evalh.config<br/>Settings"]
     logging["evalh.logging_setup<br/>JSON logs, redaction"]
     plan["evalh.runner.plan<br/>plan expansion, trial keys"]
@@ -20,6 +21,8 @@ flowchart LR
     base --> models
     fake --> base
     fake --> models
+    anthropic --> base
+    anthropic --> models
     plan --> models
     store --> models
     cache --> plan
@@ -39,7 +42,7 @@ flowchart LR
 | Core types | `evalh.models` | pydantic only |
 | Ports | `evalh.providers.base` | core types |
 | Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018) | core types and ports; the runner uses the store through its `RunStore` protocol and logs through `evalh.logging_setup.correlation_scope` |
-| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016); later the Anthropic and Ollama providers | ports and core types; their own client libraries |
+| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019); later the Ollama provider | ports and core types; their own client libraries |
 | Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.logging_setup`; later the CLI | anything above; nothing above depends on them |
 
 Rules:
