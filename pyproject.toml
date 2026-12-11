@@ -8,6 +8,7 @@ requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "pyyaml>=6.0.4",
     "tenacity>=9.2.1",
 ]
 
@@ -27,6 +28,7 @@ select = [
     "TD",   # TODO format
     "FIX",  # TODO and FIXME markers
     "D",    # docstrings, public API only
+    "S506", # unsafe yaml.load; YAML is parsed only with safe_load
 ]
 ignore = [
     "D100", "D104", "D105", "D107",  # module, package, magic, and __init__ docstrings

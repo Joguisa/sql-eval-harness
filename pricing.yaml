@@ -1,0 +1,41 @@
+# Prices for computing the cost of runs and estimates (ADR 0018). Every price states the date it
+# was checked and its source. The harness warns and asks for confirmation when a model used by a
+# run has no price or a price older than max_age_days. Prices are USD per million tokens.
+currency: USD
+max_age_days: 60
+
+# Providers whose calls cost nothing: a local server and the deterministic fake.
+free_providers: [ollama, fake]
+
+multipliers:
+  # Over the base input price. Cache writes are priced at the 5-minute rate until the harness
+  # records the TTL of each write; batch applies to input and output of Batch API requests.
+  cache_write_5m: 1.25
+  cache_write_1h: 2.0
+  batch: 0.5
+  as_of: 2026-12-10
+  source: https://platform.claude.com/docs/en/about-claude/pricing
+
+models:
+  anthropic/claude-haiku-5-5:
+    input_per_mtok: 0.10
+    output_per_mtok: 0.50
+    cache_read_multiplier: 0.1
+    long_context:
+      threshold_prompt_tokens: 100000
+      input_per_mtok: 0.50
+      output_per_mtok: 2.50
+    as_of: 2026-12-10
+    source: https://platform.claude.com/docs/en/about-claude/pricing
+  anthropic/claude-sonnet-5-5:
+    input_per_mtok: 2.00
+    output_per_mtok: 10.00
+    cache_read_multiplier: 0.05
+    as_of: 2026-12-10
+    source: https://platform.claude.com/docs/en/about-claude/pricing
+  anthropic/claude-opus-5-5:
+    input_per_mtok: 4.00
+    output_per_mtok: 20.00
+    cache_read_multiplier: 0.05
+    as_of: 2026-12-10
+    source: https://platform.claude.com/docs/en/about-claude/pricing
