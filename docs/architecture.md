@@ -13,19 +13,26 @@ flowchart LR
     logging["evalh.logging_setup<br/>JSON logs, redaction"]
     plan["evalh.runner.plan<br/>plan expansion, trial keys"]
     store["evalh.runner.store<br/>SQLite run store"]
+    cache["evalh.runner.cache<br/>response cache"]
+    runner["evalh.runner.runner<br/>Runner, retries, resume"]
     base --> models
     fake --> base
     fake --> models
     plan --> models
     store --> models
+    cache --> plan
+    runner --> base
+    runner --> plan
+    runner --> cache
+    runner -. RunStore protocol .-> store
 ```
 
 | Layer | Modules | May depend on |
 |---|---|---|
 | Core types | `evalh.models` | pydantic only |
 | Ports | `evalh.providers.base` | core types |
-| Application | `evalh.runner.plan` | core types and ports |
-| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015); later the Anthropic and Ollama providers | ports and core types; their own client libraries |
+| Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017) | core types and ports; the runner uses the store through its `RunStore` protocol and logs through `evalh.logging_setup.correlation_scope` |
+| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016); later the Anthropic and Ollama providers | ports and core types; their own client libraries |
 | Edge | `evalh.config`, `evalh.logging_setup`; later the CLI | anything above; nothing above depends on them |
 
 Rules:
