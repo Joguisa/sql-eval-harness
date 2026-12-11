@@ -15,21 +15,20 @@ from tenacity import AsyncRetrying, RetryCallState, retry_if_exception_type, sto
 from evalh.logging_setup import correlation_scope
 from evalh.models import (
     Completion,
-    ModelSpec,
     RunManifest,
     Trial,
     TrialError,
     TrialErrorKind,
-    Usage,
 )
 from evalh.providers.base import ContentRefused, ModelProvider, RateLimited, Transient
+from evalh.runner.budget import RunBudget
 from evalh.runner.cache import CachedOutcome, CacheMode, ResponseCache, cache_key
+from evalh.runner.estimate import CostFunction
 from evalh.runner.plan import PlannedTrial
 from evalh.runner.store import RunStatus, StoreError
 
 logger = logging.getLogger(__name__)
 
-type CostFunction = Callable[[ModelSpec, Usage], float]
 type Sleep = Callable[[float], Awaitable[None]]
 
 
@@ -147,6 +146,7 @@ class Runner:
         cost: CostFunction,
         limits: Mapping[str, ProviderLimits] | None = None,
         retry: RetryPolicy | None = None,
+        budget: RunBudget | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Sleep = asyncio.sleep,
@@ -159,6 +159,7 @@ class Runner:
         self._cost = cost
         self._limits = dict(limits or {})
         self._retry = retry or RetryPolicy()
+        self._budget = budget
         self._clock = clock
         self._monotonic = monotonic
         self._sleep = sleep
@@ -189,6 +190,10 @@ class Runner:
                     status = RunStatus.INCOMPLETE
                     if not set(keys) - self._store.recorded_keys(run_id):
                         status = RunStatus.COMPLETED
+                    elif self._budget is not None and self._budget.stopped:
+                        status = RunStatus.ABORTED
+                        abort_reason = f"spending cap of ${self._budget.cap_usd:.4f} reached"
+                        logger.error("run stopped by its budget", extra={"reason": abort_reason})
             finally:
                 # Also reached on cancellation (Ctrl+C), so an interrupted run is marked aborted.
                 self._store.set_status(run_id, status)
@@ -239,14 +244,42 @@ class Runner:
             raise RunAborted(f"replay mode: no cached response for trial {planned.trial_key}")
         semaphore, spacer = slots[planned.spec.provider]
         async with semaphore:
-            result = await self._call(planned, spacer)
+            # Reserved inside the slot, so trials waiting for one hold no part of the budget.
+            reserved = self._reserve(planned)
+            if reserved is None:
+                return
+            try:
+                result = await self._call(planned, spacer)
+            except BaseException:
+                # Cancelled or aborted in flight: the provider may still bill the call.
+                self._settle(reserved, reserved)
+                raise
         if result is None:
+            # Failed attempts of retryable errors are not billed.
+            self._settle(reserved, 0.0)
             return
         outcome, attempts = result
+        trial_cost = self._outcome_cost(planned, outcome)
+        # A refusal carries no usage; its reservation stays spent so that the cap still holds.
+        self._settle(reserved, reserved if outcome.completion is None else trial_cost)
         # The cache is written before the store, so a crash between the two makes the retry free.
         if self._cache_mode.writes:
             self._cache.put(key, outcome)
         self._record(run_id, planned, outcome, attempts=attempts, cache_hit=False, tally=tally)
+
+    def _reserve(self, planned: PlannedTrial) -> float | None:
+        if self._budget is None:
+            return 0.0
+        return self._budget.reserve(planned)
+
+    def _settle(self, reserved: float, actual: float) -> None:
+        if self._budget is not None:
+            self._budget.settle(reserved, actual)
+
+    def _outcome_cost(self, planned: PlannedTrial, outcome: CachedOutcome) -> float:
+        if outcome.completion is None:
+            return 0.0
+        return self._cost(planned.spec, outcome.completion.usage)
 
     async def _call(
         self, planned: PlannedTrial, spacer: _StartSpacer | None
@@ -312,7 +345,7 @@ class Runner:
             repetition=planned.repetition,
             completion=completion,
             error=error,
-            cost_usd=0.0 if completion is None else self._cost(planned.spec, completion.usage),
+            cost_usd=self._outcome_cost(planned, outcome),
             cache_hit=cache_hit,
             attempts=attempts,
             completed_at=self._clock(),

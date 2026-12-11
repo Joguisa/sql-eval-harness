@@ -4,6 +4,7 @@ import sqlite3
 import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
@@ -142,7 +143,8 @@ class SqliteRunStore:
                     error_kind,
                     trial.cost_usd,
                     int(trial.cache_hit),
-                    trial.completed_at.isoformat(),
+                    # Stored in UTC so that text comparison orders the times.
+                    trial.completed_at.astimezone(UTC).isoformat(),
                     payload,
                 ),
             )
@@ -161,6 +163,19 @@ class SqliteRunStore:
             "SELECT trial_zlib FROM trials WHERE run_id = ? ORDER BY trial_key", (run_id,)
         )
         return [Trial.model_validate_json(zlib.decompress(blob)) for (blob,) in rows]
+
+    def spent_usd(self, *, run_id: str | None = None, since: datetime | None = None) -> float:
+        """Return the cost of calls actually made, cache hits excluded, by run or since a time."""
+        query = "SELECT COALESCE(SUM(cost_usd), 0) FROM trials WHERE cache_hit = 0"
+        parameters: list[str] = []
+        if run_id is not None:
+            query += " AND run_id = ?"
+            parameters.append(run_id)
+        if since is not None:
+            query += " AND completed_at >= ?"
+            parameters.append(since.astimezone(UTC).isoformat())
+        (total,) = self._db.execute(query, parameters).fetchone()
+        return float(total)
 
     @property
     def _db(self) -> sqlite3.Connection:

@@ -81,6 +81,14 @@ class FakeProvider:
         return self._answers[question]
 
 
+class FakeTokenCounter:
+    """Counts input tokens exactly as `FakeProvider` reports them, for estimates in tests."""
+
+    async def count_input_tokens(self, request: Request, spec: ModelSpec) -> int:
+        """Return the input tokens the fake provider would report for request."""
+        return _input_tokens(request)
+
+
 def _question(request: Request) -> str:
     last = request.messages[-1]
     if last.role != "user":
