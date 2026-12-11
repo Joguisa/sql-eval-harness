@@ -172,7 +172,8 @@ class Runner:
             raise ValueError("planned trials must have unique keys")
         already = self._store.recorded_keys(run_id)
         pending = [trial for trial in planned if trial.trial_key not in already]
-        self._require_providers(pending)
+        if self._cache_mode.calls:
+            self._require_providers(pending)
         slots = self._slots(pending)
         tally = _Tally()
         status = RunStatus.ABORTED
