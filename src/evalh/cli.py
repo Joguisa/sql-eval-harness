@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, TextIO
+from typing import Annotated
 
 import typer
 from pydantic import ValidationError
@@ -19,7 +19,7 @@ from evalh.manifest import build_manifest
 from evalh.models import Case
 from evalh.pricing import PricingTable, UnknownPrice, load_pricing
 from evalh.providers.anthropic_provider import AnthropicProvider
-from evalh.providers.base import ModelProvider
+from evalh.providers.base import ModelProvider, ProviderError
 from evalh.providers.fake_provider import FakeProvider
 from evalh.runner.budget import (
     BudgetExceeded,
@@ -66,6 +66,8 @@ class CliError(Exception):
 _REFUSALS = (
     BudgetExceeded,
     CliError,
+    FileNotFoundError,
+    ProviderError,
     StoreError,
     SuiteError,
     UnknownPrice,
@@ -142,6 +144,7 @@ def run(
 ) -> None:
     """Estimate, check the spending cap, and run an experiment; resumable and idempotent."""
     settings = Settings()
+    configure_logging(level=logging.WARNING, secrets=settings.secret_values())
     if run_id is not None and resume is not None:
         console.print("[red]refused:[/red] give either --run-id or --resume, not both")
         raise typer.Exit(EXIT_REFUSED)
@@ -226,19 +229,8 @@ def _cost(
         key = cache_key(trial.spec, trial.request, trial.repetition)
         return reads and cache.get(key) is not None
 
-    counters: dict[str, TokenCounter] = {}
-    if count_tokens:
-        counters["anthropic"] = _anthropic(settings)
-    predicted = asyncio.run(
-        estimate_plan(
-            experiment.planned,
-            cost=experiment.pricing.cost,
-            counters=counters,
-            fallback_counter=ApproximateTokenCounter(),
-            expected_output_tokens=experiment.config.estimate.expected_output_tokens,
-            skip=skip,
-        )
-    )
+    counter = _anthropic(settings) if count_tokens else None
+    predicted = asyncio.run(_estimate(experiment, skip, counter))
     budget = experiment.config.budget
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     cap = remaining_cap(
@@ -248,6 +240,26 @@ def _cost(
         day_spent_usd=store.spent_usd(since=midnight),
     )
     return _Costing(estimate=predicted, cap_usd=cap)
+
+
+async def _estimate(
+    experiment: _Experiment,
+    skip: Callable[[PlannedTrial], bool],
+    counter: AnthropicProvider | None,
+) -> Estimate:
+    counters: dict[str, TokenCounter] = {} if counter is None else {"anthropic": counter}
+    try:
+        return await estimate_plan(
+            experiment.planned,
+            cost=experiment.pricing.cost,
+            counters=counters,
+            fallback_counter=ApproximateTokenCounter(),
+            expected_output_tokens=experiment.config.estimate.expected_output_tokens,
+            skip=skip,
+        )
+    finally:
+        if counter is not None:
+            await counter.aclose()
 
 
 def _confirm(experiment: _Experiment, costing: _Costing, *, yes: bool) -> None:
@@ -330,8 +342,11 @@ def _execute(
     )
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("a", encoding="utf-8") as log:
-        _log_to(log, settings)
-        outcome = asyncio.run(_run_and_close(runner, identifier, experiment.planned, providers))
+        configure_logging(level=logging.INFO, stream=log, secrets=settings.secret_values())
+        try:
+            outcome = asyncio.run(_run_and_close(runner, identifier, experiment.planned, providers))
+        finally:
+            configure_logging(level=logging.WARNING, secrets=settings.secret_values())
     return outcome, budget.spent_usd
 
 
@@ -347,10 +362,6 @@ async def _run_and_close(
         for provider in providers.values():
             if isinstance(provider, AnthropicProvider):
                 await provider.aclose()
-
-
-def _log_to(stream: TextIO, settings: Settings) -> None:
-    configure_logging(level=logging.INFO, stream=stream, secrets=settings.secret_values())
 
 
 def _providers(

@@ -11,7 +11,7 @@ from evalh.cli import EXIT_ABORTED, EXIT_REFUSED, app
 from evalh.config import load_experiment
 from evalh.providers.anthropic_provider import AnthropicProvider
 from evalh.runner.store import RunStatus, SqliteRunStore, StoreError
-from test_anthropic_provider import PLANTED, message_body
+from test_anthropic_provider import PLANTED, error_body, message_body
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 FAKE_PLAN = """
@@ -211,3 +211,75 @@ def test_a_live_anthropic_run_records_trials_and_keeps_the_key_out_of_the_log(
     assert PLANTED not in log
     with SqliteRunStore(workspace / "runs" / "evalh.sqlite") as store:
         assert store.spent_usd(run_id="r1") > 0
+
+
+def test_a_duplicate_run_id_is_refused(workspace: Path) -> None:
+    plan = write_plan(workspace, "fake", FAKE_PLAN)
+    assert invoke("run", plan, "--run-id", "r1", "--yes")[0] == 0
+    code, output = invoke("run", plan, "--run-id", "r1", "--yes")
+    assert code == EXIT_REFUSED
+    assert "already exists" in output
+
+
+def test_resuming_with_a_changed_plan_is_refused(workspace: Path) -> None:
+    plan = write_plan(workspace, "fake", FAKE_PLAN)
+    assert invoke("run", plan, "--run-id", "r1", "--yes")[0] == 0
+    changed = write_plan(workspace, "fake", FAKE_PLAN.replace("repetitions: 2", "repetitions: 3"))
+    code, output = invoke("run", changed, "--resume", "r1", "--yes")
+    assert code == EXIT_REFUSED
+    assert "start a new run instead of resuming" in " ".join(output.split())
+
+
+def test_a_missing_file_is_refused(workspace: Path) -> None:
+    code, output = invoke("estimate", str(workspace / "configs" / "missing.yaml"))
+    assert code == EXIT_REFUSED
+    assert "missing.yaml" in output
+
+
+def test_counted_tokens_replace_the_approximation(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EVALH_ANTHROPIC_API_KEY", PLANTED)
+    closed: list[bool] = []
+
+    class Counting(AnthropicProvider):
+        def __init__(self, api_key: SecretStr) -> None:
+            transport = httpx2.MockTransport(
+                lambda request: httpx2.Response(200, json={"input_tokens": 1000})
+            )
+            super().__init__(api_key, http_client=httpx2.AsyncClient(transport=transport))
+
+        async def aclose(self) -> None:
+            closed.append(True)
+            await super().aclose()
+
+    monkeypatch.setattr(cli, "AnthropicProvider", Counting)
+    plan = write_plan(workspace, "paid", PAID_PLAN.replace("CAP", "0.01"))
+
+    code, output = invoke("estimate", plan, "--count-tokens")
+
+    assert code == 0, output
+    assert " 3000 " in output
+    assert closed == [True]
+
+
+def test_a_token_counting_failure_is_refused(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EVALH_ANTHROPIC_API_KEY", PLANTED)
+
+    class Failing(AnthropicProvider):
+        def __init__(self, api_key: SecretStr) -> None:
+            transport = httpx2.MockTransport(
+                lambda request: httpx2.Response(401, json=error_body("authentication_error"))
+            )
+            super().__init__(api_key, http_client=httpx2.AsyncClient(transport=transport))
+
+    monkeypatch.setattr(cli, "AnthropicProvider", Failing)
+    plan = write_plan(workspace, "paid", PAID_PLAN.replace("CAP", "0.01"))
+
+    code, output = invoke("estimate", plan, "--count-tokens")
+
+    assert code == EXIT_REFUSED
+    assert "AuthenticationError" in output
+    assert PLANTED not in output
