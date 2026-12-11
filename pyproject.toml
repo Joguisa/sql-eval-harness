@@ -1,7 +1,7 @@
 [project]
-name = "agentic-repo-template"
+name = "sql-eval-harness"
 version = "0.0.0"
-description = "GitHub template repository with commit, style, and agent guardrails"
+description = "sql-eval-harness, created from agentic-repo-template"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -13,8 +13,7 @@ package = false
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["variants"]
-src = [".", "scripts", "tests", ".claude/hooks"]
+src = [".", "src", "scripts", "tests", ".claude/hooks"]
 
 [tool.ruff.lint]
 select = [
@@ -45,18 +44,16 @@ max-complexity = 10
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["scripts", "tests", ".claude/hooks"]
-mypy_path = ["scripts", ".claude/hooks"]
+files = ["src", "scripts", "tests", ".claude/hooks"]
+mypy_path = ["src", "scripts", ".claude/hooks"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts", ".claude/hooks"]
-# The generated-project tests run their own `check` and take minutes; `just generated` runs them.
-addopts = "-ra --strict-markers -m 'not generated'"
-markers = ["generated: bootstraps a variant and runs the generated project's check"]
+pythonpath = ["src", "scripts", ".claude/hooks"]
+addopts = "-ra --strict-markers"
 
 [tool.coverage.run]
-source = ["scripts", ".claude/hooks"]
+source = ["src", "scripts", ".claude/hooks"]
 relative_files = true
 patch = ["subprocess"]
 parallel = true
