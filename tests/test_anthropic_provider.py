@@ -309,3 +309,34 @@ def test_the_key_never_reaches_the_logs(root_logging: None) -> None:
     # The SDK's own debug records went through the redacting handler too.
     assert '"logger": "anthropic._base_client"' in output
     assert PLANTED not in output
+
+
+def test_assistant_turns_and_disabled_thinking_are_sent() -> None:
+    provider, transport = provider_with(lambda request: httpx2.Response(200, json=message_body()))
+    request = Request(
+        system="",
+        messages=(
+            Message(role="user", content="Q1"),
+            Message(role="assistant", content="A1"),
+            Message(role="user", content="Q2"),
+        ),
+    )
+    spec = SPEC.model_copy(update={"params": {"thinking": "disabled"}})
+
+    asyncio.run(provider.complete(request, spec))
+
+    body = transport.body()
+    assert [message["role"] for message in body["messages"]] == ["user", "assistant", "user"]
+    assert body["thinking"] == {"type": "disabled"}
+    assert "output_config" not in body
+
+
+def test_a_malformed_retry_after_is_ignored() -> None:
+    provider, _ = provider_with(
+        lambda request: httpx2.Response(
+            429, json=error_body("rate_limit_error"), headers={"retry-after": "soon"}
+        )
+    )
+    with pytest.raises(RateLimited) as raised:
+        complete(provider)
+    assert raised.value.retry_after_s is None

@@ -1,0 +1,3 @@
+{"id": "smoke-1", "db_id": "synthetic", "question": "How many rows does a table named artist have?", "gold_sql": "SELECT COUNT(*) FROM artist", "answerable": true, "difficulty": "easy", "tags": ["aggregation"]}
+{"id": "smoke-2", "db_id": "synthetic", "question": "List the names of the five most recent albums by release year.", "gold_sql": "SELECT name FROM album ORDER BY release_year DESC LIMIT 5", "answerable": true, "difficulty": "easy", "tags": ["ordering"]}
+{"id": "smoke-3", "db_id": "synthetic", "question": "What is the favorite color of each customer?", "gold_sql": null, "answerable": false, "difficulty": "easy", "tags": ["unanswerable"], "notes": "No such column exists."}

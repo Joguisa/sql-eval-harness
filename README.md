@@ -40,6 +40,19 @@ uv run just             # list all recipes
 Run `uv run just setup-repo` once with the owner's credential after the first push: it protects
 `main` and requires the six CI checks (ADR 0007).
 
+## Running an experiment
+
+```text
+uv run evalh estimate configs/fake-demo.yaml   # expected and maximum cost, checked against the cap
+uv run evalh run configs/fake-demo.yaml        # offline run with the deterministic fake provider
+uv run evalh run CONFIG --resume RUN_ID        # finish an interrupted or incomplete run
+```
+
+`run` estimates first and refuses when the estimate times the safety factor exceeds the spending
+cap in the experiment file; a file without a cap is rejected. Live Anthropic runs read the key
+from `EVALH_ANTHROPIC_API_KEY` in `.env` (see `.env.example`). Results go to `runs/` and the
+response cache to `.evalcache/` (ADR 0020).
+
 ## What is enforced
 
 - **Code**: `ruff` format and lint, `mypy --strict`, `pytest` with `hypothesis`, `codespell`,
@@ -57,7 +70,10 @@ Run `uv run just setup-repo` once with the owner's credential after the first pu
 ## Repository layout
 
 ```text
-src/evalh/          the evalh package: models, providers, settings, logging
+src/evalh/          the evalh package: models, providers, runner, pricing, CLI
+configs/            experiment files (the live smoke test and an offline demo)
+suites/             evaluation suites (the synthetic smoke suite for now)
+pricing.yaml        model prices with date and source, read by estimate and the budget
 tests/              tests of the application, the gate scripts, and the hooks
 scripts/            gate scripts (standard library only)
 .claude/            Claude Code settings, hooks, and path-scoped rules
@@ -96,6 +112,12 @@ This project's own decisions (new ones copy [docs/adr/0000-template.md](docs/adr
 
 - [ADR 0013: One async provider protocol with typed errors and a deterministic fake](docs/adr/0013-provider-interface.md)
 - [ADR 0014: JSON logs redacted by a filter on the handler the harness installs](docs/adr/0014-logging-with-secret-redaction.md)
+- [ADR 0015: Trials keyed by a content hash, stored once per run as soon as they end](docs/adr/0015-trial-identity-and-run-store.md)
+- [ADR 0016: A content-addressed response cache with four modes, keyed per repetition](docs/adr/0016-response-cache-and-modes.md)
+- [ADR 0017: Bounded concurrency per provider, retries in the runner by error class](docs/adr/0017-runner-concurrency-and-retries.md)
+- [ADR 0018: Costs from a dated pricing file, estimated before the run, capped during it](docs/adr/0018-cost-estimate-and-budget.md)
+- [ADR 0019: The Anthropic adapter on the official SDK, with an explicit key and no SDK retries](docs/adr/0019-anthropic-provider.md)
+- [ADR 0020: An installable package with an `evalh` command that estimates before it spends](docs/adr/0020-installable-package-and-cli.md)
 
 ## License
 

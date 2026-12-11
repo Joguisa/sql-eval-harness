@@ -18,6 +18,7 @@ flowchart LR
     runner["evalh.runner.runner<br/>Runner, retries, resume"]
     estimate["evalh.runner.estimate, budget<br/>estimate, spending cap"]
     pricing["evalh.pricing<br/>pricing.yaml"]
+    cli["evalh.cli<br/>evalh estimate, evalh run"]
     base --> models
     fake --> base
     fake --> models
@@ -35,6 +36,11 @@ flowchart LR
     pricing --> models
     config --> runner
     config --> pricing
+    cli --> config
+    cli --> runner
+    cli --> store
+    cli --> anthropic
+    cli --> fake
 ```
 
 | Layer | Modules | May depend on |
@@ -43,7 +49,7 @@ flowchart LR
 | Ports | `evalh.providers.base` | core types |
 | Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018) | core types and ports; the runner uses the store through its `RunStore` protocol and logs through `evalh.logging_setup.correlation_scope` |
 | Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019); later the Ollama provider | ports and core types; their own client libraries |
-| Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.logging_setup`; later the CLI | anything above; nothing above depends on them |
+| Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.logging_setup`, `evalh.suite` (case files), `evalh.manifest`, `evalh.cli` (ADR 0020) | anything above; nothing above depends on them |
 
 Rules:
 
