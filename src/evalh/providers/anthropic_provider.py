@@ -1,5 +1,6 @@
 """The Anthropic adapter: one Messages API call per completion, errors mapped (ADR 0019)."""
 
+import os
 import time
 from collections.abc import Callable
 from typing import Literal, cast
@@ -26,6 +27,7 @@ from evalh.providers.base import (
 )
 
 ANTHROPIC_BASE_URL = "https://api.anthropic.com"
+CUSTOM_HEADERS_VARIABLE = "ANTHROPIC_CUSTOM_HEADERS"
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 _EFFORTS: frozenset[str] = frozenset({"low", "medium", "high", "xhigh", "max"})
 _THINKING: frozenset[str] = frozenset({"adaptive", "disabled"})
@@ -50,6 +52,10 @@ class AnthropicProvider:
         key = api_key.get_secret_value()
         if not key:
             raise ValueError("an Anthropic API key is required; set EVALH_ANTHROPIC_API_KEY")
+        # The SDK merges this variable into every request after the credential headers, so it
+        # could replace the key; no constructor argument turns it off (ADR 0019).
+        if CUSTOM_HEADERS_VARIABLE in os.environ:
+            raise ValueError(f"unset {CUSTOM_HEADERS_VARIABLE}: it would change every request")
         # An explicit key and base URL keep ANTHROPIC_API_KEY, profiles, and ANTHROPIC_BASE_URL
         # out of the resolution, so the harness never bills a credential it was not given.
         self._client = anthropic.AsyncAnthropic(

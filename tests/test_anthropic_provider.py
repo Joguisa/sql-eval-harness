@@ -340,3 +340,25 @@ def test_a_malformed_retry_after_is_ignored() -> None:
     with pytest.raises(RateLimited) as raised:
         complete(provider)
     assert raised.value.retry_after_s is None
+
+
+def test_ambient_credentials_and_endpoints_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    # ANTHROPIC_API_KEY itself is never set, even in tests (project rule 1); the variables below
+    # take the same resolution path in the SDK.
+    decoy = "-".join(("decoy", "token", "a1b2c3"))
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", decoy)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://decoy.invalid")
+    provider, transport = provider_with(lambda request: httpx2.Response(200, json=message_body()))
+
+    complete(provider)
+
+    sent = transport.requests[0]
+    assert sent.url.host == "api.anthropic.com"
+    assert sent.headers["authorization"] == f"Bearer {PLANTED}"
+    assert all(decoy not in value for value in sent.headers.values())
+
+
+def test_custom_headers_from_the_environment_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "Authorization: Bearer other")
+    with pytest.raises(ValueError, match="ANTHROPIC_CUSTOM_HEADERS"):
+        AnthropicProvider(SecretStr(PLANTED))

@@ -17,7 +17,9 @@ version 2026-10-21, which rejects `temperature`, `top_p`, and `top_k` on every m
 1. **Credentials.** `AnthropicProvider` takes the key as a `SecretStr` from
    `Settings.anthropic_api_key` (`EVALH_ANTHROPIC_API_KEY`) and refuses to start without one. It
    passes `api_key` and `base_url` explicitly; the SDK then consults no credential variable and
-   no profile, and `ANTHROPIC_BASE_URL` cannot redirect calls.
+   no profile, and `ANTHROPIC_BASE_URL` cannot redirect calls. The SDK always merges
+   `ANTHROPIC_CUSTOM_HEADERS` into requests, after the credential headers, and no argument turns
+   that off; the adapter refuses to start while that variable is set.
 2. **No SDK retries.** The client is built with `max_retries=0`, so each runner attempt is one
    HTTP request and the attempt count recorded on the trial is exact.
 3. **Error mapping.** `RateLimitError` becomes `RateLimited` with the delay from `retry-after-ms`
