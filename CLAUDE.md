@@ -26,6 +26,31 @@ tooling where possible (hooks, CI, branch protection); this file is the guide.
    changed, pass the pull request description file: `uv run just check <body-file>`.
 10. Ask before changing the architecture or public contracts.
 
+## Project rules
+
+These rules are specific to sql-eval-harness and add to the rules above.
+
+1. **Anthropic key.** The key lives in `EVALH_ANTHROPIC_API_KEY`, in `.env` (ignored by git) and
+   documented with an empty value in `.env.example`. It is passed explicitly to the client.
+   Never read, set, or export `ANTHROPIC_API_KEY`: Claude Code reads that variable and would
+   bill the API instead of the subscription. Do not export the key in a shell profile.
+2. **Logging.** All log output passes through the secret redaction filter. Never log settings
+   objects, request headers, or raw client configuration.
+3. **No real API calls in tests or CI.** Tests use `FakeProvider` and versioned fixtures. Tests
+   that need a real API are marked `live` and are excluded by default and in CI. Nothing may
+   require a real key to pass `uv run just check`.
+4. **Spending.** No live run starts without `evalh estimate` and the spending cap of the run
+   configuration.
+5. **Data.** Only public or synthetic data. No data, names, or schemas of any company.
+6. **Decisions.** Each relevant design decision is recorded as a short ADR in `docs/adr/`. The
+   project's own ADRs continue the inherited numbering from 0013.
+7. **Approved dependencies.** Without asking, only these may be added (each still needs the note
+   of rule 8 above): `pydantic`, `pydantic-settings`, `typer`, `rich`, `anthropic`, `httpx`,
+   `tenacity`, `sqlglot`, `jinja2`, `matplotlib`, `numpy`, `scipy`, `pytest-asyncio`. Ask
+   before adding anything else.
+8. **Commit scopes.** Optional, lowercase, from: `providers`, `runner`, `tasks`, `scoring`,
+   `reporting`, `cli`, `suite`, `docs`, `ci`, `deps`.
+
 ## Commits, branches, and pull requests
 
 - Strategy: GitHub Flow. `main` is always deployable; every change lives on a short-lived branch

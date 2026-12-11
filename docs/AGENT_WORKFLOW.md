@@ -7,7 +7,7 @@ agents are layered. The rules for agents are in [CLAUDE.md](../CLAUDE.md).
 
 - One milestone per session. A session does not start work that belongs to the next milestone.
 - Each session ends with an open pull request; the owner reviews and merges it.
-- Each session leaves the documentation current: the milestone table in the README, this file,
+- Each session leaves the documentation current: the README, this file,
   and any ADR the session required. The next session, possibly on a different model, starts
   from the repository alone.
 
@@ -132,16 +132,3 @@ Notes:
   installed version.
 - Some models may apply additional safeguards to security tasks. If a model declines work on
   guardrails or CI permissions, switch to Opus. Test a model on such a task before relying on it.
-
-## Milestone log
-
-| Milestone | Pull request | Notes |
-|---|---|---|
-| T0 | feat/t0-foundation | `just` replaces `make` (ADR 0001); gitleaks deferred to T2 |
-| T1 | feat/t1-agent-guardrails | Claude Code settings and hook (ADR 0002); protected tests (ADR 0003); CI enforcement of test changes arrives in T2 |
-| T2 (part) | feat/t2-guardrail-gaps | Guardrail gap review: ask rules, ConfigChange hook, `.env` read rules, minimum version (ADR 0004); no Stop hook (ADR 0005); PostToolUse formatter and per-variant rules deferred to T3; reviewer and test-writer subagents to T5 |
-| T2 | #4 feat/t2-ci-pipeline, #5 feat/t2-repo-protection | CI with base-branch checkers, gitleaks, CodeQL, Dependabot, diff coverage (ADR 0006); `setup_repo.py` in Python per ADR 0001 (ADR 0007); repository made public by the owner for free branch protection and code scanning |
-| T2 acceptance | #6, #7 (closed, not merged) | #6: a failing test made the merge state BLOCKED, the fix made it CLEAN. #7: a weakened `check_commit_msg.py` passed both local hooks, and `pr-gates` failed with the base branch's checker. `setup-repo` dry run, real run, and a second dry run with no changes; gitleaks over all 45 commits of all refs, no leaks. actionlint in CI with a pinned binary follows after T2 |
-| T3 (part 1) | feat/t3-dotnet-variant | .NET variant and gates (ADR 0009): `net10.0` on the preinstalled SDK, analyzers as errors, xUnit v3 on VSTest, NetArchTest.Rules proven on `net10.0`, vulnerable package check that parses JSON because the listing exits 0, coverlet diff coverage; per-variant rules files. Bootstrap, variant generation tests, and the PostToolUse formatter hook follow in part 2 |
-| T3 (part 2) | feat/t3-bootstrap | `scripts/bootstrap.py` keeps one variant and refuses a second run; generated .NET projects require `codeql (csharp)` with `build-mode: none` (verified against the documentation, not yet run) (ADR 0010); both variants bootstrapped into empty directories pass their own `check` inside the template's `check`; lock files exempt from protected tests, explicit `--locked-mode`, Dependabot for NuGet (ADR 0011); never-blocking PostToolUse formatter proven in fresh headless sessions (ADR 0012) |
-| T3 acceptance | #10, #11, docs/t3-acceptance | Evidence in the README status section: both variants generated into empty directories pass their `check` on Windows and in the `main` CI run after #11; formatter hook proven in headless sessions; generated required checks equal the job names, and `main` requires the template's six. Generated .NET projects run `setup-repo` only after the first pull request shows `codeql (csharp)` |
