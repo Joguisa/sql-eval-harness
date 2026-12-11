@@ -11,16 +11,21 @@ flowchart LR
     fake["evalh.providers.fake_provider<br/>FakeProvider"]
     config["evalh.config<br/>Settings"]
     logging["evalh.logging_setup<br/>JSON logs, redaction"]
+    plan["evalh.runner.plan<br/>plan expansion, trial keys"]
+    store["evalh.runner.store<br/>SQLite run store"]
     base --> models
     fake --> base
     fake --> models
+    plan --> models
+    store --> models
 ```
 
 | Layer | Modules | May depend on |
 |---|---|---|
 | Core types | `evalh.models` | pydantic only |
 | Ports | `evalh.providers.base` | core types |
-| Adapters | `evalh.providers.fake_provider`; later the Anthropic and Ollama providers | ports and core types; their own client libraries |
+| Application | `evalh.runner.plan` | core types and ports |
+| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015); later the Anthropic and Ollama providers | ports and core types; their own client libraries |
 | Edge | `evalh.config`, `evalh.logging_setup`; later the CLI | anything above; nothing above depends on them |
 
 Rules:
