@@ -63,3 +63,6 @@ version 2026-10-21, which rejects `temperature`, `top_p`, and `top_k` on every m
   fail fast instead of being silently ignored.
 - Models that always think (Claude Opus 5.5, Claude Haiku 5.5 by default) spend part of
   `max_tokens` on reasoning; the estimate's upper bound already assumes the full `max_tokens`.
+- The adapter and its tests import `httpx2` directly (the transport, the response type, and its
+  errors), so `httpx2` is a declared dependency, not only a transitive one. Its range starts at
+  the locked version and keeps the `<3` bound of `anthropic`, so the two cannot conflict.
