@@ -20,6 +20,10 @@ flowchart LR
     estimate["evalh.runner.estimate, budget<br/>estimate, spending cap"]
     pricing["evalh.pricing<br/>pricing.yaml"]
     cli["evalh.cli<br/>evalh estimate, evalh run"]
+    xports["evalh.execution.ports, policy<br/>QueryRunner, limits, allowlist"]
+    validator["evalh.execution.validator<br/>sqlglot allowlist walk"]
+    executor["evalh.execution.executor<br/>GuardedExecutor"]
+    sandbox["evalh.execution.sandbox<br/>read-only SQLite sandbox"]
     base --> models
     fake --> base
     fake --> models
@@ -43,14 +47,18 @@ flowchart LR
     cli --> store
     cli --> anthropic
     cli --> fake
+    validator --> xports
+    executor --> validator
+    executor --> xports
+    sandbox --> xports
 ```
 
 | Layer | Modules | May depend on |
 |---|---|---|
 | Core types | `evalh.models` | pydantic only |
 | Ports | `evalh.providers.base` | core types |
-| Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.ports` (ADR 0022), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018) | core types and ports; the runner reaches the store and the cache only through the `RunStore` and `ResponseStore` protocols of `evalh.runner.ports` and logs through `evalh.logging_setup.correlation_scope` |
-| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019); later the Ollama provider | ports and core types; their own client libraries |
+| Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.ports` (ADR 0022), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018), `evalh.execution.ports`, `evalh.execution.policy`, `evalh.execution.validator` (sqlglot, ADR 0024), and `evalh.execution.executor` | core types and ports; the runner reaches the store and the cache only through the `RunStore` and `ResponseStore` protocols of `evalh.runner.ports` and logs through `evalh.logging_setup.correlation_scope` |
+| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019), `evalh.execution.sandbox` (SQLite, ADRs 0025 and 0026); later the Ollama provider | ports and core types; their own client libraries |
 | Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.suite` (case files), `evalh.manifest`, and above them `evalh.cli` (ADR 0020) | anything above; nothing above depends on them |
 | Shared utility | `evalh.logging_setup` (ADR 0014) | the standard library only; every layer may import it |
 
@@ -58,6 +66,8 @@ Rules:
 
 - Core types and ports never import an adapter, a client library, or the edge.
 - Only adapters talk to the network; tests use `FakeProvider` and never a real API.
+- Generated SQL reaches a database only through `GuardedExecutor`, and only
+  `evalh.execution.sandbox` opens a database for it.
 - Secrets reach the code only through `evalh.config.Settings`, and logs only through
   `evalh.logging_setup`.
 

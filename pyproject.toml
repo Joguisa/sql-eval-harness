@@ -98,8 +98,8 @@ type = "layers"
 layers = [
     "evalh.cli",
     "evalh.config : evalh.pricing : evalh.suite : evalh.manifest : evalh.yaml_loading",
-    "evalh.providers.anthropic_provider : evalh.providers.fake_provider : evalh.runner.store : evalh.runner.cache",
-    "evalh.runner.runner : evalh.runner.budget : evalh.runner.estimate : evalh.runner.plan : evalh.runner.ports",
+    "evalh.providers.anthropic_provider : evalh.providers.fake_provider : evalh.runner.store : evalh.runner.cache : evalh.execution.sandbox",
+    "evalh.runner.runner : evalh.runner.budget : evalh.runner.estimate : evalh.runner.plan : evalh.runner.ports : evalh.execution.executor : evalh.execution.validator : evalh.execution.policy : evalh.execution.ports",
     "evalh.providers.base",
     "evalh.models",
 ]
@@ -122,10 +122,16 @@ source_modules = [
     "evalh.runner.estimate",
     "evalh.runner.plan",
     "evalh.runner.ports",
+    "evalh.execution.executor",
+    "evalh.execution.validator",
+    "evalh.execution.policy",
+    "evalh.execution.ports",
 ]
 forbidden_modules = ["anthropic", "httpx2", "sqlite3", "yaml"]
 
 [tool.codespell]
+# iif is the name of a SQLite function, not a misspelling of "if".
+ignore-words-list = "iif"
 skip = "./.git,./.venv,./.mypy_cache,./.ruff_cache,./.pytest_cache,./.hypothesis,*.lock,packages.lock.json,bin,obj,TestResults"
 
 [tool.check-no-emoji]

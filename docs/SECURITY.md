@@ -114,6 +114,26 @@ can be added per project, but they depend on the server's tool names and are not
 - API key variables use project-specific names (for example `<PROJECT>_ANTHROPIC_API_KEY`) so
   that Claude Code does not bill against the API by mistake.
 
+## Generated SQL
+
+From M2 on, the harness runs SQL written by the models it evaluates, and treats it as untrusted
+input. Three independent layers stand between that text and the suite's database:
+
+1. The validator (ADR 0024) accepts one `SELECT` or set operation, with an optional `WITH`, by
+   an allowlist walk over the sqlglot tree, and refuses unknown functions.
+2. The sandbox (ADR 0025) runs the query on a private copy, opened read-only and immutable,
+   with an authorizer that allows only reads of the database's own tables and calls of
+   allowlisted functions. The authorizer is the boundary: it holds even if the validator is
+   wrong.
+3. Limits (ADR 0026) cut queries at a deadline, cap the rows, the size of every value and of
+   the text, and keep temporary storage on files so that memory stays bounded.
+
+`tests/test_sql_attacks.py` runs every known attack (comment injection, stacked statements,
+`ATTACH`, `VACUUM INTO`, `PRAGMA`, extension loading, writes, cartesian products, unbounded
+recursion) through both paths and checks that neither the copy nor the source changes and that
+no file appears. A query cut by the deadline can still write temporary files until it is cut;
+see ADR 0026.
+
 ## Reporting a vulnerability
 
 Report suspected vulnerabilities to the repository owner privately, not in a public issue.

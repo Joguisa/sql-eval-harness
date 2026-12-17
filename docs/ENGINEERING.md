@@ -11,7 +11,7 @@ repository already enforces it.
 | SOLID | 1 | `Protocol` at the boundaries: `ModelProvider` (ADR 0013) | Dependency inversion only where the harness crosses to an external system: model APIs now; the run store, the file system, and the clock as they arrive. |
 | Architecture | 2 | `import-linter` contracts in `pyproject.toml` (layers, provider independence, no client library or storage in the core), run by `lint-imports` in `uv run just check` and CI (ADR 0021) | The layers of [architecture.md](architecture.md) are executable since the end of M1, after ADR 0022 removed the two violations; a new module must be placed in a layer of the contract to be checked. |
 | Observability | 1 | JSON logs with a correlation id and mandatory secret redaction (ADR 0014) | A CLI needs no traces or health endpoints; domain metrics (cost, tokens, latency, error rate per provider) are the product itself and arrive with the runner and the reports. |
-| Security | 1 | gitleaks in pre-commit and CI, CodeQL for Python and the workflows, Dependabot updates (and alerts once the owner runs `setup-repo`) | The repository is public and runs model-generated SQL from M2 on; SBOM and image scanning do not apply to a CLI that ships no image. |
+| Security | 1 | gitleaks in pre-commit and CI, CodeQL for Python and the workflows, Dependabot updates (and alerts once the owner runs `setup-repo`), and the attack battery for generated SQL (ADRs 0024 to 0026) | The repository is public and runs model-generated SQL from M2 on; SBOM and image scanning do not apply to a CLI that ships no image. |
 
 ## Clean code
 
