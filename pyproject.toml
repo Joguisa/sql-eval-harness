@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyyaml>=6.0.4",
     "rich>=15.0.0",
+    "sqlglot>=30.41.0,<31",
     "tenacity>=9.2.1",
     "typer>=0.29.3",
 ]
