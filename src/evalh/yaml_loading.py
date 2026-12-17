@@ -1,6 +1,6 @@
 """The only place the harness parses YAML, always with the safe loader."""
 
-import yaml  # type: ignore[import-untyped]  # types-PyYAML is not an approved dependency
+import yaml
 
 
 class YamlError(Exception):

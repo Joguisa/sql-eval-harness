@@ -30,6 +30,10 @@ lint:
     uv run codespell
     uv run ruff check --select C901 --exit-zero .
 
+# Check the layer rules of docs/architecture.md against the imports (ADR 0021).
+imports:
+    uv run lint-imports
+
 # Type-check scripts and tests in strict mode.
 typecheck:
     uv run mypy

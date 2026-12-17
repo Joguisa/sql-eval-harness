@@ -1,7 +1,7 @@
 # ADR 0021: Check the layer rules with import-linter
 
-- Status: proposed
-- Date: 2026-12-10
+- Status: accepted
+- Date: 2026-12-17 (proposed 2026-12-10)
 
 ## Context
 
@@ -24,24 +24,31 @@ Nothing else crosses a layer boundary. `evalh.config` (edge) imports the runner,
 
 ## Decision
 
-Proposed, pending the owner's approval of the dependency:
+The owner approved the dependency:
 
 1. Add `import-linter` as a development dependency, run `lint-imports` in `uv run just check`
-   and in CI, and keep its contracts in `pyproject.toml`.
+   (the `imports` recipe) and therefore in CI, and keep its contracts in `pyproject.toml`.
 2. Start with these contracts:
-   - **Layers**, from top to bottom: `evalh.cli`, then `evalh.config`, then the adapters
+   - **Layers**, from top to bottom: `evalh.cli`, then the rest of the edge (`evalh.config`,
+     `evalh.pricing`, `evalh.suite`, `evalh.manifest`, `evalh.yaml_loading`), then the adapters
      (`evalh.providers.anthropic_provider`, `evalh.providers.fake_provider`,
      `evalh.runner.store`, `evalh.runner.cache`), then the application (`evalh.runner.runner`,
-     `evalh.runner.budget`, `evalh.runner.estimate`, `evalh.runner.plan`), then the port
-     (`evalh.providers.base`), then `evalh.models`.
+     `evalh.runner.budget`, `evalh.runner.estimate`, `evalh.runner.plan`,
+     `evalh.runner.ports`), then the port (`evalh.providers.base`), then `evalh.models`. The
+     modules of one layer may import each other.
    - **Independence**: the provider adapters do not import each other.
    - **Forbidden**: `evalh.models`, `evalh.providers.base`, and the application modules do not
-     import `anthropic`, `httpx2`, `sqlite3`, or `yaml`.
+     import `anthropic`, `httpx2`, `sqlite3`, or `yaml`. `include_external_packages` is on,
+     because without it the contract would pass without checking anything. `httpx2` is the
+     HTTP client the locked `anthropic` 2.20.0 depends on; `httpx` is not installed.
 3. Before the contracts are turned on, move the two violations behind ports, in a separate
    refactoring pull request: `RunStatus` and `StoreError` go next to the `RunStore` protocol,
-   and the runner receives the cache through a small `ResponseStore` protocol. Ignoring them in
+   and the runner receives the cache through a small `ResponseStore` protocol. Done in
+   [ADR 0022](0022-ports-for-the-run-store-and-the-response-cache.md), which added
+   `evalh.runner.ports` to the application layer. Ignoring them in
    the contract instead would hide exactly the drift the tool exists to catch.
-4. `evalh.logging_setup` stays a shared utility that every layer may import, as documented.
+4. `evalh.logging_setup` stays a shared utility that every layer may import, as documented, so
+   it is in no layer.
 
 ## Alternatives
 
@@ -55,9 +62,9 @@ Proposed, pending the owner's approval of the dependency:
 
 ## Consequences
 
-- If accepted, the architecture rule moves to level 2 in ENGINEERING.md, and new modules must be
-  placed in a layer when they are added.
-- If declined, the layer rules stay documented only, and the two violations should still be
-  fixed so that the documentation is true.
+- The architecture rule moves to level 2 in ENGINEERING.md, and new modules must be placed in a
+  layer of the contract when they are added; a module in no layer is not checked.
+- `types-PyYAML` was approved with it, so `evalh.yaml_loading` no longer needs the
+  `type: ignore` that ADR 0018 recorded.
 - Revisit when the package is split into subpackages per layer, which would make the layers
   visible in the module names themselves.
