@@ -121,6 +121,7 @@ This project's own decisions (new ones copy [docs/adr/0000-template.md](docs/adr
 - [ADR 0020: An installable package with an `evalh` command that estimates before it spends](docs/adr/0020-installable-package-and-cli.md)
 - [ADR 0021: Check the layer rules with import-linter](docs/adr/0021-import-linter-for-layer-rules.md)
 - [ADR 0022: Own the run store and response cache contracts in the application layer](docs/adr/0022-ports-for-the-run-store-and-the-response-cache.md)
+- [ADR 0023: Check the squash commit message after it lands on main](docs/adr/0023-check-the-squash-commit-message-on-main.md)
 
 ## License
 

@@ -1,0 +1,36 @@
+name: Main commits
+
+# The squash commit message is written in the GitHub web interface at merge time, after every
+# pull request gate has run, so it is checked here once it lands on main (ADR 0023).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# No concurrency group with cancel-in-progress: a cancelled run would leave a merged commit
+# unchecked, which is why this job is not part of ci.yml.
+
+jobs:
+  squash-message:
+    name: squash-message
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # Only the commits of this push: a wider range would report older commits on every run.
+      - name: Commit messages of the push
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python -E -s scripts/check_commit_msg.py --range "$BEFORE_SHA..$GITHUB_SHA"
