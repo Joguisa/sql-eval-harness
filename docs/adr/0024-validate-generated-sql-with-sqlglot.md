@@ -34,8 +34,10 @@ lets the text reach the sandbox.
 1. **Size first.** Text longer than `ExecutionLimits.max_sql_bytes` (UTF-8, default 100,000) is
    `too_long`, before parsing, so that the parser never sees unbounded input.
 2. **Parse.** `sqlglot.parse(sql, read="sqlite")`. A parse or tokenizer error is
-   `syntax_error`, and that is what `valid_syntax` reports. A `RecursionError` from deep
-   nesting is `too_complex`.
+   `syntax_error`, and that is what `valid_syntax` reports. Deep nesting exhausts Python's
+   recursion limit inside sqlglot, which re-raises it as a `ParseError`; an error caused by a
+   `RecursionError` is `too_complex`, not a syntax error. About 50 nested function calls are
+   enough to reach it.
 3. **One statement.** After dropping `None` and `Semicolon` entries, no statement is `empty`
    and more than one is `multiple_statements`.
 4. **A query at the root.** The statement must be a `Select` or a set operation (`Union`,
@@ -46,8 +48,9 @@ lets the text reach the sandbox.
    `Order`, `Ordered`, `Limit`, `Offset`, `Window`, `WindowSpec`, `Filter`, `Distinct`,
    `Values`), references and literals (`Column`, `Table`, `TableAlias`, `Alias`, `Identifier`,
    `Star`, `Literal`, `Boolean`, `Null`, `HexString`, `Var`, `DataType`, `DataTypeParam`,
-   `Tuple`), operators (`Binary`, `Unary`, `In`, `Between`), and functions (`Func`). Any other
-   class, a `?` placeholder or a nested statement for example, is `disallowed_construct`.
+   `Tuple`), operators (`Binary`, `Unary`, `In`, `Between`), functions (`Func`), and
+   `AtTimeZone`, which is how sqlglot represents `date('now')`. Any other class, a `?`
+   placeholder, a JSON path, or a nested statement for example, is `disallowed_construct`.
 6. **Functions.** An `Anonymous` function whose lowercase name is not in `ALLOWED_FUNCTIONS` is
    `disallowed_function`. Typed functions pass the validator; the sandbox's authorizer checks
    every function SQLite actually calls by its SQLite name against the same list (ADR 0025),

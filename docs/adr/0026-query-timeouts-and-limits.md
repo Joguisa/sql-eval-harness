@@ -34,9 +34,12 @@ temporary files are deleted when the statement ends.
 | `max_value_bytes` | 1,000,000 | `SQLITE_LIMIT_LENGTH` |
 | `max_sql_bytes` | 100,000 | the validator, and `SQLITE_LIMIT_SQL_LENGTH` |
 | `max_compound_selects` | 50 | `SQLITE_LIMIT_COMPOUND_SELECT` |
-| `max_expression_depth` | 100 | `SQLITE_LIMIT_EXPR_DEPTH` |
+| `max_expression_depth` | 200 | `SQLITE_LIMIT_EXPR_DEPTH` |
 | `max_like_pattern_bytes` | 1,000 | `SQLITE_LIMIT_LIKE_PATTERN_LENGTH` |
 | `max_columns` | 100 | `SQLITE_LIMIT_COLUMN` |
+
+The expression depth counts chained operators too: at 100, a filter of 101 terms joined by
+`AND` already fails, so the default leaves room for long but legitimate filters.
 
 1. **Deadline.** The deadline is taken from a monotonic clock just before `execute`, and the
    progress handler, called every 1,000 virtual machine instructions, interrupts the statement

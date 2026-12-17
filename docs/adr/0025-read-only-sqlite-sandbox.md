@@ -42,6 +42,9 @@ statement after the first, even one hidden from sqlglot by comments.
 4. **The authorizer is the primary boundary.** `set_authorizer` allows exactly:
    - `SQLITE_SELECT` and `SQLITE_RECURSIVE`;
    - `SQLITE_READ` of a table in the read allowlist, in the `main` schema;
+   - `SQLITE_READ` with an empty column name of any source whose name does not start with
+     `sqlite_`: SQLite reports `count(*)` this way, and its source can be a CTE, which is not a
+     table. Such a read exposes a row count, never a value;
    - `SQLITE_FUNCTION` for names in `ALLOWED_FUNCTIONS`.
 
    Every other action is denied: writes, DDL, `ATTACH`, `DETACH`, `PRAGMA`, transactions, and
@@ -75,6 +78,9 @@ statement after the first, even one hidden from sqlglot by comments.
 
 - A model answer that queries the catalog (`sqlite_master`) or uses JSON functions is refused,
   and the refusal is recorded as such, not as a wrong result.
+- Without the validator, `SELECT count(*) FROM json_each('[1, 2]')` runs: it counts the
+  elements of a literal and reads nothing outside the query. The validator refuses it, and
+  `pragma_*` functions stay refused by the `SQLITE_PRAGMA` action they also trigger.
 - Adding a function to the allowlist is a policy change: it needs a test and a note here.
 - The read allowlist comes from the database's own schema, so the sandbox works for any suite
   database with only tables and indexes, including the renamed variant of M4.
