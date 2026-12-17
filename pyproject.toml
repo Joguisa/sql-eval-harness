@@ -81,6 +81,48 @@ branch = true
 [tool.coverage.report]
 skip_empty = true
 
+[tool.importlinter]
+root_packages = ["evalh"]
+# Needed for the forbidden contract to see client libraries and sqlite3; without it the contract
+# passes without checking anything.
+include_external_packages = true
+
+# Layers of docs/architecture.md, top to bottom (ADR 0021). evalh.logging_setup and
+# evalh.__main__ stay outside the layers: the first is a shared utility every layer may import.
+[[tool.importlinter.contracts]]
+id = "layers"
+name = "Layers follow docs/architecture.md"
+type = "layers"
+layers = [
+    "evalh.cli",
+    "evalh.config : evalh.pricing : evalh.suite : evalh.manifest : evalh.yaml_loading",
+    "evalh.providers.anthropic_provider : evalh.providers.fake_provider : evalh.runner.store : evalh.runner.cache",
+    "evalh.runner.runner : evalh.runner.budget : evalh.runner.estimate : evalh.runner.plan : evalh.runner.ports",
+    "evalh.providers.base",
+    "evalh.models",
+]
+
+[[tool.importlinter.contracts]]
+id = "provider-adapters"
+name = "Provider adapters do not import each other"
+type = "independence"
+modules = ["evalh.providers.anthropic_provider", "evalh.providers.fake_provider"]
+
+[[tool.importlinter.contracts]]
+id = "no-infrastructure-in-the-core"
+name = "Core types, ports, and the application use no client library or storage"
+type = "forbidden"
+source_modules = [
+    "evalh.models",
+    "evalh.providers.base",
+    "evalh.runner.runner",
+    "evalh.runner.budget",
+    "evalh.runner.estimate",
+    "evalh.runner.plan",
+    "evalh.runner.ports",
+]
+forbidden_modules = ["anthropic", "httpx2", "sqlite3", "yaml"]
+
 [tool.codespell]
 skip = "./.git,./.venv,./.mypy_cache,./.ruff_cache,./.pytest_cache,./.hypothesis,*.lock,packages.lock.json,bin,obj,TestResults"
 
@@ -103,10 +145,12 @@ dev = [
     "codespell>=2.4.3",
     "diff-cover>=12.0.0",
     "hypothesis>=6.170.35",
+    "import-linter>=2.18",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
     "rust-just>=1.59.0",
+    "types-pyyaml>=6.0.12.20261217",
 ]

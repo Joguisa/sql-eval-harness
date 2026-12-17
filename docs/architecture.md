@@ -37,7 +37,7 @@ flowchart LR
     estimate --> plan
     pricing --> models
     config --> runner
-    config --> pricing
+    config --> cache
     cli --> config
     cli --> runner
     cli --> store
@@ -51,7 +51,8 @@ flowchart LR
 | Ports | `evalh.providers.base` | core types |
 | Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.ports` (ADR 0022), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018) | core types and ports; the runner reaches the store and the cache only through the `RunStore` and `ResponseStore` protocols of `evalh.runner.ports` and logs through `evalh.logging_setup.correlation_scope` |
 | Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019); later the Ollama provider | ports and core types; their own client libraries |
-| Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.logging_setup`, `evalh.suite` (case files), `evalh.manifest`, `evalh.cli` (ADR 0020) | anything above; nothing above depends on them |
+| Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.suite` (case files), `evalh.manifest`, and above them `evalh.cli` (ADR 0020) | anything above; nothing above depends on them |
+| Shared utility | `evalh.logging_setup` (ADR 0014) | the standard library only; every layer may import it |
 
 Rules:
 
@@ -60,6 +61,8 @@ Rules:
 - Secrets reach the code only through `evalh.config.Settings`, and logs only through
   `evalh.logging_setup`.
 
-These rules are documented, not yet executed. ADR 0021 proposes checking them with
-`import-linter`. The two exceptions it recorded were removed by ADR 0022, which moved the store
-and cache contracts into `evalh.runner.ports`.
+`uv run just imports` checks these rules with `import-linter`, and `uv run just check` and CI
+run it (ADR 0021). The contracts live in `[tool.importlinter]` in `pyproject.toml`: the layers
+of the table, the independence of the provider adapters, and a ban on `anthropic`, `httpx2`,
+`sqlite3`, and `yaml` in core types, ports, and the application. A new module is checked only
+once it is added to a layer of the contract.
