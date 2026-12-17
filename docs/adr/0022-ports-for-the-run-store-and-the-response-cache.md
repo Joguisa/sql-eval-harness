@@ -47,6 +47,8 @@ Behavior, file formats, and cache keys do not change.
   `CacheMode`, `CachedOutcome`, and `cache_key` through `__all__`. The re-exports exist only
   because the existing tests import those names from the adapter modules and the tests are
   protected. They are not part of the design.
-- Follow-up debt: remove the re-exports and update the test imports to `evalh.runner.ports`, in
-  a pull request whose "Test changes" section states that only import lines changed. Until then
-  new code must import from `ports`, not from the adapters.
+- Follow-up debt, tracked in [issue #10](https://github.com/Joguisa/sql-eval-harness/issues/10):
+  remove the re-exports and import the moved names from `evalh.runner.ports` in the tests and in
+  `evalh.cli` and `evalh.config`, which still use the adapter modules, in a pull request whose
+  "Test changes" section states that only import lines changed in the tests. Until then new code
+  must import from `ports`, not from the adapters.

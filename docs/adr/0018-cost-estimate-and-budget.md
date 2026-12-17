@@ -76,7 +76,8 @@ offline without a key; the owner allowed the free `count_tokens` endpoint as an 
   it.
 - A refusal is recorded with zero cost while the runtime budget counts its reservation; daily
   spending computed from the store can therefore undercount refusals slightly.
-- The offline margin is an assumption until measured; the live smoke test records the ratio of
-  the approximate input count to the real usage so that the constant can be calibrated.
+- The offline margin is an assumption until measured: the ratio of the approximate input count
+  to the real usage of a live smoke run should calibrate the constant. Nothing records that
+  ratio yet; [issue #11](https://github.com/Joguisa/sql-eval-harness/issues/11) tracks it.
 - `types-PyYAML` is not in the approved stack, so the import carries a justified
   `type: ignore`; adding the stubs later removes it.
