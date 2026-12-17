@@ -1,0 +1,82 @@
+# ADR 0026: Cut queries by a deadline in the progress handler, and bound everything else
+
+- Status: accepted
+- Date: 2026-12-17
+
+## Context
+
+A model can write a query that never ends (a cartesian product, an unbounded recursive CTE), one
+that returns millions of rows, or one that builds huge values. The run must go on, and the
+outcome must say which of these happened. The specification asks for a time limit through
+`progress_handler`, a row limit (for example 10,000) with a `truncated` mark, and configurable
+values.
+
+A probe over a 3,503-row table, with a 5-second deadline, gave:
+
+| Query over `Track x Track x Track` | `temp_store=MEMORY` | `temp_store=FILE` |
+|---|---|---|
+| `count(*)` | cut at 5.0 s, peak memory 18 MB | same |
+| `ORDER BY` three columns | cut at 6.2 s, peak memory 1.6 GB | cut at 5.1 s, 20 MB, about 290 MB of temporary files |
+| `GROUP BY` a concatenation | cut at 6.5 s | cut at 5.1 s, 20 MB, about 510 MB of temporary files |
+
+With temporary storage in memory, the sorter grows without bound and the final sort runs inside
+one C call that the progress handler cannot interrupt. On files, memory stays flat and the
+temporary files are deleted when the statement ends.
+
+## Decision
+
+`ExecutionLimits` (in `evalh.execution.policy`) holds every limit, with these defaults:
+
+| Limit | Default | Enforced by |
+|---|---|---|
+| `timeout_s` | 5.0 | deadline checked by the progress handler |
+| `max_rows` | 10,000 | `fetchmany(max_rows + 1)`; the extra row sets `truncated` |
+| `max_value_bytes` | 1,000,000 | `SQLITE_LIMIT_LENGTH` |
+| `max_sql_bytes` | 100,000 | the validator, and `SQLITE_LIMIT_SQL_LENGTH` |
+| `max_compound_selects` | 50 | `SQLITE_LIMIT_COMPOUND_SELECT` |
+| `max_expression_depth` | 100 | `SQLITE_LIMIT_EXPR_DEPTH` |
+| `max_like_pattern_bytes` | 1,000 | `SQLITE_LIMIT_LIKE_PATTERN_LENGTH` |
+| `max_columns` | 100 | `SQLITE_LIMIT_COLUMN` |
+
+1. **Deadline.** The deadline is taken from a monotonic clock just before `execute`, and the
+   progress handler, called every 1,000 virtual machine instructions, interrupts the statement
+   once it has passed. It covers both execution and fetching, because SQLite produces rows
+   while they are fetched.
+2. **Temporary storage on files.** `temp_store=FILE` is set on every connection, so sorting and
+   grouping spill to disk instead of memory, and the deadline stays reachable.
+3. **No long single calls.** Functions that build a large value in one C call are not in the
+   allowlist (ADR 0025), and every value is capped by `SQLITE_LIMIT_LENGTH`, so
+   `group_concat` over a product fails with "string or blob too big" instead of growing.
+4. **Outcomes.** `Execution.status` is one of:
+   - `ok`, with columns, rows, and `truncated`;
+   - `syntax_error` or `rejected`, from the validator, before any database is opened;
+   - `rejected`, when the authorizer denied an action;
+   - `timeout`, when the deadline interrupted the statement;
+   - `error`, for any other SQLite error, with SQLite's message (a limit, an unknown column).
+5. **Synchronous calls.** A query blocks the calling thread for at most the deadline. The
+   runner (M2, ADR 0030) calls it through `asyncio.to_thread`; each call opens its own
+   connection, so concurrent queries share nothing.
+
+## Alternatives
+
+- **`Connection.interrupt()` from a timer thread**: equivalent cut, but one more thread per query
+  and a race with the connection closing.
+- **`temp_store=MEMORY`**: no disk use, but the table above shows unbounded memory and a deadline
+  overshoot.
+- **A process-wide heap limit (`sqlite3_hard_heap_limit64`)**: would bound memory, but it applies
+  to every SQLite connection in the process, the run store included, so a hostile query could
+  make a trial write fail.
+- **A limit on virtual machine instructions instead of time**: deterministic across machines,
+  but the same count means very different times for a sort and a scan, and the specification
+  asks for a time limit.
+
+## Consequences
+
+- A query cut by the deadline can write temporary files at disk speed until it is cut: hundreds
+  of megabytes per query in the probe, times the number of queries in flight. The files are
+  removed when the statement ends; a crash leaves them to the operating system's temporary
+  directory cleanup.
+- Timeouts depend on the machine: a correct but slow query can time out on a slower one. Gold
+  queries must run far below the deadline, which `suite validate` checks.
+- The limits become settings of the experiment file when the runner scores trials (ADR 0030),
+  and from then on they are covered by the configuration hash of the run.
