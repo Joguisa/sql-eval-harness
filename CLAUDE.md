@@ -47,8 +47,8 @@ These rules are specific to sql-eval-harness and add to the rules above.
    project's own ADRs continue the inherited numbering from 0013.
 7. **Approved dependencies.** Without asking, only these may be added (each still needs the note
    of rule 8 above): `pydantic`, `pydantic-settings`, `typer`, `rich`, `anthropic`, `httpx`,
-   `tenacity`, `sqlglot`, `jinja2`, `matplotlib`, `numpy`, `scipy`, `pytest-asyncio`. Ask
-   before adding anything else.
+   `tenacity`, `sqlglot`, `jinja2`, `matplotlib`, `numpy`, `scipy`, `pytest-asyncio`,
+   `import-linter`, `types-PyYAML`. Ask before adding anything else.
 8. **Commit scopes.** Optional, lowercase, from: `providers`, `runner`, `tasks`, `scoring`,
    `reporting`, `cli`, `suite`, `docs`, `ci`, `deps`.
 
