@@ -40,6 +40,7 @@ is in [SECURITY.md](SECURITY.md).
 | `uv run just check` | Every gate, including branch name and test changes over `origin/main..HEAD` | Yes | T0, T1 |
 | CI, `pr-gates` job | PR title and body, branch name, commit messages, emoji, test changes, all checked by the base branch's checkers (ADR 0006) | Yes (red check) | T2 |
 | CI, `check` job | The pull request's own `uv run just check` with its body, including diff coverage (informational) and the .NET gates (ADR 0009); in the template, both variants are also bootstrapped into empty directories and their own `check` runs (ADR 0010) | Yes (red check) | T2, T3 |
+| CI, `squash-message` job (`main-commits.yml`) | The commit messages of each push to `main`, so the squash message written at merge time is checked too; it reports after the merge (ADR 0023) | No (red check on `main`) | T2 |
 | CI, `gitleaks` job and pre-commit hook | Secrets in every commit of every branch, and in staged changes | Yes | T2 |
 | CI, `actionlint` job | Workflow syntax, expressions, and `run:` scripts (with shellcheck), using a release binary pinned by checksum (ADR 0008) | Yes | T2 follow-up |
 | CodeQL, Dependabot | Code scanning (public repositories only) and weekly dependency updates for uv, Actions, and NuGet in .NET code (ADR 0011) | Alerts | T2, T3 |
@@ -102,7 +103,8 @@ boundary. Not covered locally:
   (see [SECURITY.md](SECURITY.md)).
 - Repository-dependent checks (branch, emoji scan) are skipped when the target directory is not
   yet a repository at the time of the call.
-- Edits made in the GitHub web interface.
+- Edits made in the GitHub web interface. The squash commit message written there is checked only
+  after it lands on `main` (ADR 0023).
 - Files changed through a shell command are not formatted by the PostToolUse hook, and in C# it
   fixes whitespace only; the format gates in `check` catch the rest (ADR 0012).
 
