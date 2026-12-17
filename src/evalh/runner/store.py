@@ -5,12 +5,15 @@ import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
 from typing import Self
 
 from evalh.models import RunManifest, Trial
+from evalh.runner.ports import RunStatus, StoreError
+
+# Re-exported only so that the protected tests keep importing these names from here (ADR 0022).
+__all__ = ["SCHEMA_VERSION", "RunStatus", "SqliteRunStore", "StoreError"]
 
 SCHEMA_VERSION = 1
 
@@ -37,19 +40,6 @@ CREATE TABLE trials (
 );
 CREATE INDEX trials_by_completion ON trials (completed_at);
 """
-
-
-class RunStatus(StrEnum):
-    """Where a run stands; only `completed` means every planned trial has a row."""
-
-    RUNNING = "running"
-    COMPLETED = "completed"
-    INCOMPLETE = "incomplete"
-    ABORTED = "aborted"
-
-
-class StoreError(Exception):
-    """The store cannot be used as asked, such as an unknown run or an unsupported schema."""
 
 
 class SqliteRunStore:

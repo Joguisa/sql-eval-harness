@@ -7,7 +7,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 from tenacity import AsyncRetrying, RetryCallState, retry_if_exception_type, stop_after_attempt
@@ -22,38 +21,21 @@ from evalh.models import (
 )
 from evalh.providers.base import ContentRefused, ModelProvider, RateLimited, Transient
 from evalh.runner.budget import RunBudget
-from evalh.runner.cache import CachedOutcome, CacheMode, ResponseCache, cache_key
 from evalh.runner.estimate import CostFunction
 from evalh.runner.plan import PlannedTrial
-from evalh.runner.store import RunStatus, StoreError
+from evalh.runner.ports import (
+    CachedOutcome,
+    CacheMode,
+    ResponseStore,
+    RunStatus,
+    RunStore,
+    StoreError,
+    cache_key,
+)
 
 logger = logging.getLogger(__name__)
 
 type Sleep = Callable[[float], Awaitable[None]]
-
-
-class RunStore(Protocol):
-    """The persistence the runner needs; `SqliteRunStore` implements it."""
-
-    def create_run(self, run_id: str, manifest: RunManifest) -> None:
-        """Register a new run."""
-        ...
-
-    def manifest(self, run_id: str) -> RunManifest:
-        """Return the manifest of an existing run."""
-        ...
-
-    def set_status(self, run_id: str, status: RunStatus) -> None:
-        """Record where the run stands."""
-        ...
-
-    def record_trial(self, trial: Trial) -> bool:
-        """Persist a terminal trial; return False if its key was already recorded."""
-        ...
-
-    def recorded_keys(self, run_id: str) -> frozenset[str]:
-        """Return the keys of every recorded trial of the run."""
-        ...
 
 
 class ProviderLimits(BaseModel):
@@ -141,7 +123,7 @@ class Runner:
         *,
         providers: Mapping[str, ModelProvider],
         store: RunStore,
-        cache: ResponseCache,
+        cache: ResponseStore,
         cache_mode: CacheMode,
         cost: CostFunction,
         limits: Mapping[str, ProviderLimits] | None = None,

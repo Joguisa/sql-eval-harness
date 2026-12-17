@@ -13,6 +13,7 @@ flowchart LR
     config["evalh.config<br/>Settings"]
     logging["evalh.logging_setup<br/>JSON logs, redaction"]
     plan["evalh.runner.plan<br/>plan expansion, trial keys"]
+    ports["evalh.runner.ports<br/>RunStore, ResponseStore, cache key"]
     store["evalh.runner.store<br/>SQLite run store"]
     cache["evalh.runner.cache<br/>response cache"]
     runner["evalh.runner.runner<br/>Runner, retries, resume"]
@@ -25,12 +26,13 @@ flowchart LR
     anthropic --> base
     anthropic --> models
     plan --> models
-    store --> models
-    cache --> plan
+    ports --> models
+    ports --> plan
+    store --> ports
+    cache --> ports
     runner --> base
     runner --> plan
-    runner --> cache
-    runner -. RunStore protocol .-> store
+    runner --> ports
     runner --> estimate
     estimate --> plan
     pricing --> models
@@ -47,7 +49,7 @@ flowchart LR
 |---|---|---|
 | Core types | `evalh.models` | pydantic only |
 | Ports | `evalh.providers.base` | core types |
-| Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018) | core types and ports; the runner uses the store through its `RunStore` protocol and logs through `evalh.logging_setup.correlation_scope` |
+| Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.ports` (ADR 0022), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018) | core types and ports; the runner reaches the store and the cache only through the `RunStore` and `ResponseStore` protocols of `evalh.runner.ports` and logs through `evalh.logging_setup.correlation_scope` |
 | Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019); later the Ollama provider | ports and core types; their own client libraries |
 | Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.logging_setup`, `evalh.suite` (case files), `evalh.manifest`, `evalh.cli` (ADR 0020) | anything above; nothing above depends on them |
 
@@ -59,6 +61,5 @@ Rules:
   `evalh.logging_setup`.
 
 These rules are documented, not yet executed. ADR 0021 proposes checking them with
-`import-linter`; it also records two current exceptions, where `evalh.runner.runner` imports
-`RunStatus` and `StoreError` from the store and `ResponseCache` from the cache, to be moved
-behind ports first.
+`import-linter`. The two exceptions it recorded were removed by ADR 0022, which moved the store
+and cache contracts into `evalh.runner.ports`.

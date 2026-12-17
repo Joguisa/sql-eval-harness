@@ -1,74 +1,26 @@
 """A content-addressed cache of call outcomes on disk, read and written by mode (ADR 0016)."""
 
-import hashlib
 import os
 import tempfile
-from enum import StrEnum
 from pathlib import Path
-from typing import Self
 
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import ValidationError
 
-from evalh.models import Completion, ModelSpec, Request
-from evalh.runner.plan import canonical_json
+from evalh.runner.ports import CACHE_KEY_SCHEME, CachedOutcome, CacheMode, cache_key
 
-# Part of every cache key: a change in what the key covers must change this, so that old entries
-# are never returned for requests they do not answer.
-CACHE_KEY_SCHEME = "evalh-cache-v1"
-
-
-class CacheMode(StrEnum):
-    """How a run uses the response cache."""
-
-    LIVE = "live"
-    RECORD = "record"
-    REPLAY = "replay"
-    AUTO = "auto"
-
-    @property
-    def reads(self) -> bool:
-        """Whether a cached outcome is used instead of a call."""
-        return self in (CacheMode.REPLAY, CacheMode.AUTO)
-
-    @property
-    def writes(self) -> bool:
-        """Whether the outcome of a fresh call is stored."""
-        return self in (CacheMode.RECORD, CacheMode.AUTO)
-
-    @property
-    def calls(self) -> bool:
-        """Whether the provider may be called at all."""
-        return self is not CacheMode.REPLAY
+# Re-exported only so that the protected tests keep importing these names from here (ADR 0022).
+__all__ = [
+    "CACHE_KEY_SCHEME",
+    "CacheError",
+    "CacheMode",
+    "CachedOutcome",
+    "ResponseCache",
+    "cache_key",
+]
 
 
 class CacheError(Exception):
     """A cache entry cannot be read or its key is malformed."""
-
-
-class CachedOutcome(BaseModel):
-    """What a call returned: a completion, or the message of a refusal, which replay must repeat."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    completion: Completion | None = None
-    refusal: str | None = None
-
-    @model_validator(mode="after")
-    def _exactly_one_outcome(self) -> Self:
-        if (self.completion is None) == (self.refusal is None):
-            raise ValueError("a cached outcome is either a completion or a refusal")
-        return self
-
-
-def cache_key(spec: ModelSpec, request: Request, repetition: int) -> str:
-    """Return the SHA-256 of what is sent to the model, plus the repetition index."""
-    payload = {
-        "scheme": CACHE_KEY_SCHEME,
-        "spec": spec.model_dump(mode="json"),
-        "request": request.model_dump(mode="json"),
-        "repetition": repetition,
-    }
-    return hashlib.sha256(canonical_json(payload).encode("ascii")).hexdigest()
 
 
 class ResponseCache:
