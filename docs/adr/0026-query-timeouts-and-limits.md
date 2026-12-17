@@ -35,7 +35,8 @@ recursive CTE with no function call, took the process to 5 GB.
 | `timeout_s` | 5.0 | deadline checked by the progress handler |
 | `max_rows` | 10,000 | rows fetched one at a time; one row more sets `truncated` |
 | `max_value_bytes` | 1,000,000 | `SQLITE_LIMIT_LENGTH` |
-| `max_result_bytes` | 32,000,000 | text and blob lengths, 8 bytes per other value; past it, `truncated` |
+| `max_result_bytes` | 32,000,000 | UTF-8 bytes of text, blob lengths, 8 per other value; past it, `truncated` |
+| `max_cte_expansion` | 1,000 | the validator (ADR 0024) |
 | `max_sql_bytes` | 100,000 | the validator, and `SQLITE_LIMIT_SQL_LENGTH` |
 | `max_compound_selects` | 50 | `SQLITE_LIMIT_COMPOUND_SELECT` |
 | `max_expression_depth` | 200 | `SQLITE_LIMIT_EXPR_DEPTH` |
@@ -48,19 +49,27 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
 1. **Deadline.** The deadline is taken from a monotonic clock just before `execute`, and the
    progress handler, called every 1,000 virtual machine instructions, interrupts the statement
    once it has passed. It covers both execution and fetching, because SQLite produces rows
-   while they are fetched.
-2. **Temporary storage on files.** `temp_store=FILE` is set on every connection, so sorting and
+   while they are fetched. The authorizer denies every action once the deadline has passed,
+   which is the only check SQLite makes possible while it prepares a statement.
+2. **Preparation is bounded by the validator.** A review found that a 1.4 KB query, a chain of
+   CTEs each reading the previous one twice, makes SQLite spend exponential time preparing the
+   statement, mostly without calling the authorizer: 16 levels hit the deadline, 24 levels had
+   not finished after a minute. No callback can stop that work, so the validator's limit on CTE
+   expansion (ADR 0024) is what bounds it, and generated SQL reaches the sandbox only through
+   `GuardedExecutor`.
+3. **Temporary storage on files.** `temp_store=FILE` is set on every connection, so sorting and
    grouping spill to disk instead of memory, and the deadline stays reachable.
-3. **No long single calls.** Functions that build a large value in one C call are not in the
+4. **No long single calls.** Functions that build a large value in one C call are not in the
    allowlist (ADR 0025), and every value is capped by `SQLITE_LIMIT_LENGTH`, so
    `group_concat` over a product fails with "string or blob too big" instead of growing.
-4. **Outcomes.** `Execution.status` is one of:
+5. **Outcomes.** `Execution.status` is one of:
    - `ok`, with columns, rows, and `truncated`;
    - `syntax_error` or `rejected`, from the validator, before any database is opened;
    - `rejected`, when the authorizer denied an action;
    - `timeout`, when the deadline interrupted the statement;
-   - `error`, for any other SQLite error, with SQLite's message (a limit, an unknown column).
-5. **Synchronous calls.** A query blocks the calling thread for at most the deadline. The
+   - `error`, for any other SQLite error, with SQLite's message (a limit, an unknown column),
+     for text that is not valid UTF-8, and when the copy cannot be opened.
+6. **Synchronous calls.** A query blocks the calling thread for at most the deadline. The
    runner (M2, ADR 0030) calls it through `asyncio.to_thread`; each call opens its own
    connection, so concurrent queries share nothing.
 
@@ -83,6 +92,8 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
   of megabytes per query in the probe, times the number of queries in flight. The files are
   removed when the statement ends; a crash leaves them to the operating system's temporary
   directory cleanup.
+- `SqliteSandbox.run` alone does not bound preparation time; the attack battery runs the CTE
+  chain only through `GuardedExecutor`, and the architecture rule forbids any other path.
 - Timeouts depend on the machine: a correct but slow query can time out on a slower one. Gold
   queries must run far below the deadline, which `suite validate` checks.
 - The limits become settings of the experiment file when the runner scores trials (ADR 0030),

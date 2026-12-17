@@ -41,7 +41,9 @@ lets the text reach the sandbox.
    `RecursionError` is `too_complex`, not a syntax error. About 50 nested function calls are
    enough to reach it.
 3. **One statement.** After dropping `None` and `Semicolon` entries, no statement is `empty`
-   and more than one is `multiple_statements`.
+   and more than one is `multiple_statements`. An empty statement after the query (`SELECT 1;;`)
+   is `multiple_statements` too, because SQLite refuses it as a second statement; a comment
+   after the last `;` is allowed, as in SQLite.
 4. **A query at the root.** The statement must be a `Select` or a set operation (`Union`,
    `Intersect`, `Except`); a `WITH` clause hangs from it. Anything else, `Command` included, is
    `not_a_query`.
@@ -58,7 +60,13 @@ lets the text reach the sandbox.
    every function SQLite actually calls by its SQLite name against the same list (ADR 0025),
    so the list has one authoritative enforcement point that does not depend on sqlglot's
    naming.
-7. **What runs is the original text.** The validator never rewrites the query. Executing
+7. **Bounded CTE expansion.** SQLite copies a CTE's body at every reference while it prepares
+   a statement, before the authorizer or the progress handler can stop it (ADR 0026). The
+   validator counts those copies from the tree, a recursive self-reference counting once, and
+   a query that needs more than `ExecutionLimits.max_cte_expansion` (default 1,000) is
+   `too_complex`. A chain where each CTE reads the previous one twice needs `2^n - 1` copies,
+   so 9 levels pass and 10 do not.
+8. **What runs is the original text.** The validator never rewrites the query. Executing
    sqlglot's regenerated SQL would remove the parser differential, but it could also change the
    meaning of a correct answer and bias the score.
 
