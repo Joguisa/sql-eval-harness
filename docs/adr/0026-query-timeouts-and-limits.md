@@ -23,6 +23,9 @@ With temporary storage in memory, the sorter grows without bound and the final s
 one C call that the progress handler cannot interrupt. On files, memory stays flat and the
 temporary files are deleted when the statement ends.
 
+A row limit alone does not bound the result: 10,000 rows of 512 KB strings, built by a
+recursive CTE with no function call, took the process to 5 GB.
+
 ## Decision
 
 `ExecutionLimits` (in `evalh.execution.policy`) holds every limit, with these defaults:
@@ -30,8 +33,9 @@ temporary files are deleted when the statement ends.
 | Limit | Default | Enforced by |
 |---|---|---|
 | `timeout_s` | 5.0 | deadline checked by the progress handler |
-| `max_rows` | 10,000 | `fetchmany(max_rows + 1)`; the extra row sets `truncated` |
+| `max_rows` | 10,000 | rows fetched one at a time; one row more sets `truncated` |
 | `max_value_bytes` | 1,000,000 | `SQLITE_LIMIT_LENGTH` |
+| `max_result_bytes` | 32,000,000 | text and blob lengths, 8 bytes per other value; past it, `truncated` |
 | `max_sql_bytes` | 100,000 | the validator, and `SQLITE_LIMIT_SQL_LENGTH` |
 | `max_compound_selects` | 50 | `SQLITE_LIMIT_COMPOUND_SELECT` |
 | `max_expression_depth` | 200 | `SQLITE_LIMIT_EXPR_DEPTH` |

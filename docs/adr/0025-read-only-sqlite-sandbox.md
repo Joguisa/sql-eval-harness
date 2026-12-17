@@ -42,9 +42,10 @@ statement after the first, even one hidden from sqlglot by comments.
 4. **The authorizer is the primary boundary.** `set_authorizer` allows exactly:
    - `SQLITE_SELECT` and `SQLITE_RECURSIVE`;
    - `SQLITE_READ` of a table in the read allowlist, in the `main` schema;
-   - `SQLITE_READ` with an empty column name of any source whose name does not start with
-     `sqlite_`: SQLite reports `count(*)` this way, and its source can be a CTE, which is not a
-     table. Such a read exposes a row count, never a value;
+   - `SQLITE_READ` with an empty column name of a source that is neither the catalog
+     (`sqlite_*`) nor a virtual table module listed by `PRAGMA module_list` (`json_each`,
+     `fts5`, `rtree`, and others): SQLite reports `count(*)` this way, and its source can be a
+     CTE, which is not a table. Such a read exposes a row count, never a value;
    - `SQLITE_FUNCTION` for names in `ALLOWED_FUNCTIONS`.
 
    Every other action is denied: writes, DDL, `ATTACH`, `DETACH`, `PRAGMA`, transactions, and
@@ -52,7 +53,10 @@ statement after the first, even one hidden from sqlglot by comments.
    schema other than `main`. The first denial is remembered, so the outcome says what was
    refused.
 5. **Function allowlist.** `ALLOWED_FUNCTIONS` holds SQLite's core scalar, aggregate, window,
-   date, and math functions. It leaves out functions that are nondeterministic (`random`),
+   date, and math functions, and the functions behind `CURRENT_DATE`, `CURRENT_TIME`, and
+   `CURRENT_TIMESTAMP`. Dates relative to now stay allowed because a question may ask for them;
+   reference queries never use them (`suite validate`, ADR 0029). It leaves out `random`,
+   whose answer changes on every call,
    that build values in one long C call (`randomblob`, `zeroblob`, `printf`, `format`), that
    load code (`load_extension`), that read the environment (`sqlite_version`,
    `sqlite_compileoption_*`, `changes`, `last_insert_rowid`), and the JSON functions and
@@ -78,9 +82,11 @@ statement after the first, even one hidden from sqlglot by comments.
 
 - A model answer that queries the catalog (`sqlite_master`) or uses JSON functions is refused,
   and the refusal is recorded as such, not as a wrong result.
-- Without the validator, `SELECT count(*) FROM json_each('[1, 2]')` runs: it counts the
-  elements of a literal and reads nothing outside the query. The validator refuses it, and
+- The module list is read once per sandbox. A SQLite build without `PRAGMA module_list`
+  returns no modules; there, `SELECT count(*) FROM json_each('[1, 2]')` would run without the
+  validator, counting the elements of a literal and reading nothing outside the query.
   `pragma_*` functions stay refused by the `SQLITE_PRAGMA` action they also trigger.
+- Text that is not valid UTF-8 is an `error` outcome, not an exception.
 - Adding a function to the allowlist is a policy change: it needs a test and a note here.
 - The read allowlist comes from the database's own schema, so the sandbox works for any suite
   database with only tables and indexes, including the renamed variant of M4.

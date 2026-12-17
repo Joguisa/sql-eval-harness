@@ -31,8 +31,10 @@ Probing sqlglot 30.41 with the SQLite dialect showed:
 `evalh.execution.validator.check_query(sql)` returns a verdict and a reason; only `accepted`
 lets the text reach the sandbox.
 
-1. **Size first.** Text longer than `ExecutionLimits.max_sql_bytes` (UTF-8, default 100,000) is
-   `too_long`, before parsing, so that the parser never sees unbounded input.
+1. **Text and size first.** Text that cannot be encoded as UTF-8 (a lone surrogate, which
+   decoded JSON can carry) is `invalid_text`. Text longer than `ExecutionLimits.max_sql_bytes`
+   (UTF-8, default 100,000) is `too_long`, before parsing, so that the parser never sees
+   unbounded input.
 2. **Parse.** `sqlglot.parse(sql, read="sqlite")`. A parse or tokenizer error is
    `syntax_error`, and that is what `valid_syntax` reports. Deep nesting exhausts Python's
    recursion limit inside sqlglot, which re-raises it as a `ParseError`; an error caused by a
