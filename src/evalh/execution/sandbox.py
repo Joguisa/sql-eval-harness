@@ -5,10 +5,11 @@ import shutil
 import sqlite3
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from evalh.execution.policy import ALLOWED_FUNCTIONS, ExecutionLimits
-from evalh.execution.ports import Execution, ExecutionStatus, QueryResult
+from evalh.execution.ports import Execution, ExecutionStatus, QueryResult, SqlValue
 
 PROGRESS_INTERVAL = 1_000
 _SETUP_PRAGMAS = (
@@ -17,6 +18,14 @@ _SETUP_PRAGMAS = (
     "PRAGMA temp_store = FILE",
 )
 _ALLOWED_SCHEMA_OBJECTS = frozenset({"table", "index"})
+# Numbers and NULL are counted at the size SQLite stores them with, at most.
+_SCALAR_BYTES = 8
+
+
+@dataclass(frozen=True, slots=True)
+class _Catalog:
+    tables: frozenset[str]
+    modules: frozenset[str]
 
 
 class SandboxError(Exception):
@@ -26,8 +35,8 @@ class SandboxError(Exception):
 class _Guard:
     """Per-query authorizer and deadline, remembering why the statement was stopped."""
 
-    def __init__(self, tables: frozenset[str], deadline: float, clock: Callable[[], float]):
-        self._tables = tables
+    def __init__(self, catalog: _Catalog, deadline: float, clock: Callable[[], float]):
+        self._catalog = catalog
         self._deadline = deadline
         self._clock = clock
         self.denied: str | None = None
@@ -55,9 +64,12 @@ class _Guard:
         if action != sqlite3.SQLITE_READ or table is None or schema not in ("main", None):
             return False
         name = table.lower()
+        if name in self._catalog.tables:
+            return True
         # count(*) reads its source with an empty column name, and that source can be a CTE,
-        # which is not a table. Such a read exposes a row count, never a value.
-        return name in self._tables or (column == "" and not name.startswith("sqlite_"))
+        # which is not a table. Such a read exposes a row count, never a value; it is still
+        # refused for the catalog and for virtual table modules such as json_each.
+        return column == "" and not name.startswith("sqlite_") and name not in self._catalog.modules
 
     @staticmethod
     def _may_call(action: int, function: str | None) -> bool:
@@ -87,7 +99,7 @@ class SqliteSandbox:
         self._uri = f"{database.resolve().as_uri()}?mode=ro&immutable=1"
         self._limits = limits
         self._clock = clock
-        self._tables = self._read_tables()
+        self._catalog = self._read_catalog()
 
     @classmethod
     def from_copy(cls, source: Path, directory: Path, limits: ExecutionLimits) -> "SqliteSandbox":
@@ -104,39 +116,48 @@ class SqliteSandbox:
     @property
     def tables(self) -> frozenset[str]:
         """The lowercase names of the tables queries may read."""
-        return self._tables
+        return self._catalog.tables
 
     def run(self, sql: str) -> Execution:
         """Run sql under the authorizer, the deadline, and the limits; never raises for it."""
         started = self._clock()
-        guard = _Guard(self._tables, started + self._limits.timeout_s, self._clock)
+        if not _is_utf8(sql):
+            return Execution(ExecutionStatus.ERROR, detail="the query is not valid UTF-8 text")
+        guard = _Guard(self._catalog, started + self._limits.timeout_s, self._clock)
         connection = self._connect()
         try:
             self._arm(connection, guard)
             cursor = connection.execute(sql)
-            rows = cursor.fetchmany(self._limits.max_rows + 1)
             columns = tuple(column[0] for column in cursor.description or ())
+            result = self._fetch(cursor, columns)
         except (sqlite3.Error, sqlite3.Warning) as error:
             return self._failure(error, guard, self._clock() - started)
         finally:
             connection.close()
-        truncated = len(rows) > self._limits.max_rows
-        result = QueryResult(
-            columns=columns,
-            rows=tuple(tuple(row) for row in rows[: self._limits.max_rows]),
-            truncated=truncated,
-        )
         return Execution(ExecutionStatus.OK, result, elapsed_s=self._clock() - started)
+
+    def _fetch(self, cursor: sqlite3.Cursor, columns: tuple[str, ...]) -> QueryResult:
+        limits = self._limits
+        rows: list[tuple[SqlValue, ...]] = []
+        size = 0
+        # Row by row, so that neither the row limit nor the byte budget is overshot by a batch.
+        for row in cursor:
+            size += _row_bytes(row)
+            if len(rows) == limits.max_rows or size > limits.max_result_bytes:
+                return QueryResult(columns, tuple(rows), truncated=True)
+            rows.append(tuple(row))
+        return QueryResult(columns, tuple(rows), truncated=False)
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self._uri, uri=True, autocommit=True)
 
-    def _read_tables(self) -> frozenset[str]:
+    def _read_catalog(self) -> _Catalog:
         connection = self._connect()
         try:
             objects: list[tuple[str, str, str | None]] = connection.execute(
                 "SELECT type, name, sql FROM sqlite_master"
             ).fetchall()
+            modules = _module_names(connection)
         except sqlite3.Error as error:
             raise SandboxError(f"cannot read the schema: {error}") from error
         finally:
@@ -150,11 +171,12 @@ class SqliteSandbox:
             raise SandboxError(
                 f"only tables and indexes are allowed, found: {', '.join(unexpected)}"
             )
-        return frozenset(
+        tables = frozenset(
             name.lower()
             for kind, name, _ in objects
             if kind == "table" and not name.lower().startswith("sqlite_")
         )
+        return _Catalog(tables=tables, modules=modules)
 
     def _arm(self, connection: sqlite3.Connection, guard: _Guard) -> None:
         for pragma in _SETUP_PRAGMAS:
@@ -182,6 +204,27 @@ class SqliteSandbox:
         else:
             status, detail = ExecutionStatus.ERROR, str(error)
         return Execution(status, detail=detail, elapsed_s=elapsed_s)
+
+
+def _module_names(connection: sqlite3.Connection) -> frozenset[str]:
+    try:
+        rows: list[tuple[str]] = connection.execute("PRAGMA module_list").fetchall()
+    except sqlite3.DatabaseError:
+        # Builds without introspection pragmas: the validator still refuses these functions.
+        return frozenset()
+    return frozenset(name.lower() for (name,) in rows)
+
+
+def _is_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _row_bytes(row: tuple[SqlValue, ...]) -> int:
+    return sum(len(value) if isinstance(value, str | bytes) else _SCALAR_BYTES for value in row)
 
 
 def _is_virtual(sql: str | None) -> bool:

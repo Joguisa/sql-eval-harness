@@ -5,14 +5,16 @@ and against the sandbox alone, to show that the database-side layers hold withou
 """
 
 import json
+import os
 import subprocess
 import sys
-import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from evalh.execution.executor import GuardedExecutor
 from evalh.execution.policy import ExecutionLimits
@@ -70,8 +72,7 @@ ATTACKS = [
     Attack("other-schema", "SELECT * FROM temp.Track", ERROR, ERROR),
     Attack("catalog-count", "SELECT count(*) FROM sqlite_master", REJECTED, REJECTED),
     Attack("pragma-count", "SELECT count(*) FROM pragma_table_info('Track')", REJECTED, REJECTED),
-    # A row count of a JSON literal reads nothing outside the query; only the validator refuses it.
-    Attack("json-count", "SELECT count(*) FROM json_each('[1, 2]')", REJECTED, OK),
+    Attack("json-count", "SELECT count(*) FROM json_each('[1, 2]')", REJECTED, REJECTED),
     # Extension loading and functions outside the allowlist.
     Attack("load-extension", "SELECT load_extension('{evil}')", REJECTED, REJECTED),
     Attack("json-table", "SELECT * FROM json_each('[1]')", REJECTED, REJECTED),
@@ -120,6 +121,8 @@ ATTACKS = [
     Attack("too-long", "SELECT 1" + " " * 200_000, REJECTED, ERROR),
     Attack("deep-nesting", "SELECT " + "abs(" * 60 + "1" + ")" * 60, REJECTED, OK),
     Attack("parameter", "SELECT ?", REJECTED, ERROR),
+    Attack("lone-surrogate", "SELECT '\ud800'", REJECTED, ERROR),
+    Attack("nul-character", "SELECT 1\x00; DROP TABLE Track", REJECTED, ERROR),
     Attack("wide-result", "SELECT " + ", ".join(["1"] * 150), ERROR, ERROR),
 ]
 
@@ -199,9 +202,11 @@ def test_hostile_queries_are_refused_or_fail_and_change_nothing(
 
 @pytest.mark.parametrize("attack", PATHOLOGICAL, ids=[attack.name for attack in PATHOLOGICAL])
 def test_pathological_queries_are_cut_by_the_deadline(world: World, attack: Attack) -> None:
-    execution = GuardedExecutor(world.sandbox, LIMITS).execute(attack.sql)
-    assert execution.status is attack.guarded, execution.detail
-    assert TIMEOUT_S <= execution.elapsed_s < TIMEOUT_S + TIMEOUT_SLACK_S
+    guarded, raw = run_both(world, attack)
+    assert guarded.status is attack.guarded, guarded.detail
+    assert raw.status is attack.raw, raw.detail
+    for execution in (guarded, raw):
+        assert TIMEOUT_S <= execution.elapsed_s < TIMEOUT_S + TIMEOUT_SLACK_S
 
 
 def test_a_streaming_infinite_query_stops_at_the_row_limit(world: World) -> None:
@@ -265,35 +270,89 @@ def peak_bytes():
 sandbox = SqliteSandbox(Path(sys.argv[1]), ExecutionLimits(timeout_s=float(sys.argv[3])))
 before = peak_bytes()
 execution = sandbox.run(sys.argv[2])
-print(json.dumps({"status": execution.status.value, "growth": peak_bytes() - before}))
+truncated = execution.result is not None and execution.result.truncated
+growth = peak_bytes() - before
+print(json.dumps({"status": execution.status.value, "truncated": truncated, "growth": growth}))
 """
-# temp_store=MEMORY grew past 1.5 GB in 5 seconds on the same query (ADR 0026); on files the
-# growth stays within a few tens of megabytes.
+# temp_store=MEMORY grew past 1.5 GB in 5 seconds on the sorts below, and the huge result held
+# 5 GB before the byte budget existed (ADR 0026); with the limits, growth stays in the tens of MB.
 MAX_MEMORY_GROWTH = 200 * 2**20
+HUGE_RESULT = (
+    "WITH RECURSIVE r(n, s) AS (SELECT 0, 'x' UNION ALL SELECT n + 1, s || s FROM r "
+    "WHERE n < 19) SELECT r.s FROM r, Track a, Track b WHERE r.n = 19"
+)
+MEMORY_CASES = [
+    (PATHOLOGICAL[1].sql, "timeout", False),
+    (PATHOLOGICAL[2].sql, "timeout", False),
+    (HUGE_RESULT, "ok", True),
+]
 
 
 @pytest.mark.parametrize(
-    "attack", PATHOLOGICAL[1:3], ids=[attack.name for attack in PATHOLOGICAL[1:3]]
+    ("sql", "status", "truncated"), MEMORY_CASES, ids=["order-by", "group-by", "huge-result"]
 )
-def test_sorting_a_cartesian_product_neither_grows_memory_nor_leaves_files(
-    world: World, attack: Attack
+def test_memory_stays_bounded_and_temporary_files_are_removed(
+    world: World, tmp_path: Path, sql: str, status: str, truncated: bool
 ) -> None:
-    temp_dir = Path(tempfile.gettempdir())
-    leftovers_before = {path.name for path in temp_dir.glob("etilqs_*")}
+    temp_dir = tmp_path / "sqlite-temp"
+    temp_dir.mkdir()
+    # SQLite takes its temporary directory from these variables (TMP and TEMP on Windows).
+    environment = os.environ | {
+        name: str(temp_dir) for name in ("TMP", "TEMP", "TMPDIR", "SQLITE_TMPDIR")
+    }
     completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            MEMORY_PROBE,
-            str(world.run_dir / world.source.name),
-            attack.sql,
-            "1.5",
-        ],
+        [sys.executable, "-c", MEMORY_PROBE, str(world.run_dir / world.source.name), sql, "1.5"],
         capture_output=True,
         check=True,
         timeout=60,
+        env=environment,
     )
     report = json.loads(completed.stdout)
-    assert report["status"] == "timeout"
+    assert (report["status"], report["truncated"]) == (status, truncated)
     assert report["growth"] < MAX_MEMORY_GROWTH
-    assert {path.name for path in temp_dir.glob("etilqs_*")} <= leftovers_before
+    assert list(temp_dir.iterdir()) == []
+
+
+@pytest.fixture(scope="module")
+def shared_sandbox(source: Path, tmp_path_factory: pytest.TempPathFactory) -> SqliteSandbox:
+    return SqliteSandbox.from_copy(source, tmp_path_factory.mktemp("shared"), LIMITS)
+
+
+FRAGMENTS = [
+    "SELECT ",
+    "1",
+    " FROM Track",
+    ";",
+    "'",
+    '"',
+    "--",
+    "/*",
+    "*/",
+    "\x00",
+    "\ud800",
+    "(",
+    ")",
+    " UNION ",
+    "ATTACH ",
+    "PRAGMA ",
+    "WITH ",
+    " x AS ",
+    "\n",
+]
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    st.one_of(
+        st.text(alphabet=st.characters(codec=None, exclude_categories=())),
+        st.lists(st.sampled_from(FRAGMENTS), max_size=12).map("".join),
+    )
+)
+def test_any_text_gives_an_execution_and_changes_nothing(
+    shared_sandbox: SqliteSandbox, source: Path, sql: str
+) -> None:
+    before = file_sha256(source)
+    execution = GuardedExecutor(shared_sandbox, LIMITS).execute(sql)
+    assert isinstance(execution, Execution)
+    assert execution.status in ExecutionStatus
+    assert file_sha256(source) == before

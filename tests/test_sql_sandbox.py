@@ -71,6 +71,9 @@ FUNCTION_CALLS = {
     "unixepoch": "unixepoch('2020-01-31')",
     "strftime": "strftime('%Y', '2020-01-31')",
     "timediff": "timediff('2020-02-01', '2020-01-31')",
+    "current_date": "CURRENT_DATE",
+    "current_time": "CURRENT_TIME",
+    "current_timestamp": "CURRENT_TIMESTAMP",
 }
 MATH_CALLS = (
     {
@@ -151,6 +154,21 @@ def test_a_result_exactly_at_the_limit_is_not_truncated(sandbox: SqliteSandbox) 
     assert execution.result is not None
     assert not execution.result.truncated
     assert len(execution.result.rows) == LIMITS.max_rows
+
+
+def test_cuts_results_at_the_byte_budget_and_marks_them(source: Path, tmp_path: Path) -> None:
+    limits = ExecutionLimits(max_result_bytes=10 * len("Track 1000"))
+    sandbox = SqliteSandbox.from_copy(source, tmp_path / "run", limits)
+    execution = sandbox.run("SELECT Name FROM Track WHERE TrackId >= 1000 ORDER BY TrackId")
+    assert execution.result is not None
+    assert execution.result.truncated
+    assert execution.result.rows == tuple((f"Track {i}",) for i in range(1000, 1010))
+
+
+def test_text_that_is_not_utf8_is_an_error_without_raising(sandbox: SqliteSandbox) -> None:
+    execution = sandbox.run("SELECT '\ud800'")
+    assert execution.status is ExecutionStatus.ERROR
+    assert execution.detail == "the query is not valid UTF-8 text"
 
 
 def test_an_empty_result_is_ok(sandbox: SqliteSandbox) -> None:

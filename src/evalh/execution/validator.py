@@ -58,6 +58,7 @@ class Verdict(StrEnum):
     """Why the validator accepted or refused a query."""
 
     ACCEPTED = "accepted"
+    INVALID_TEXT = "invalid_text"
     TOO_LONG = "too_long"
     SYNTAX_ERROR = "syntax_error"
     TOO_COMPLEX = "too_complex"
@@ -83,7 +84,10 @@ class QueryCheck:
 
 def check_query(sql: str, *, max_bytes: int) -> QueryCheck:
     """Return whether sql is a single read-only query that the sandbox may run."""
-    size = len(sql.encode("utf-8"))
+    try:
+        size = len(sql.encode("utf-8"))
+    except UnicodeEncodeError:
+        return QueryCheck(Verdict.INVALID_TEXT, "not valid UTF-8 text")
     if size > max_bytes:
         return QueryCheck(Verdict.TOO_LONG, f"{size} bytes, limit {max_bytes}")
     try:

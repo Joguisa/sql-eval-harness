@@ -12,7 +12,10 @@ _WINDOW = (
     "row_number rank dense_rank percent_rank cume_dist ntile lag lead first_value last_value "
     "nth_value"
 )
-_DATE = "date time datetime julianday unixepoch strftime timediff"
+_DATE = (
+    "date time datetime julianday unixepoch strftime timediff current_date current_time "
+    "current_timestamp"
+)
 _MATH = (
     "acos acosh asin asinh atan atan2 atanh ceil ceiling cos cosh degrees exp floor ln log log10 "
     "log2 mod pi pow power radians sin sinh sqrt tan tanh trunc"
@@ -31,6 +34,7 @@ class ExecutionLimits(BaseModel):
     timeout_s: float = Field(default=5.0, gt=0.0)
     max_rows: int = Field(default=10_000, gt=0)
     max_value_bytes: int = Field(default=1_000_000, gt=0)
+    max_result_bytes: int = Field(default=32_000_000, gt=0)
     max_sql_bytes: int = Field(default=100_000, gt=0)
     max_compound_selects: int = Field(default=50, gt=0)
     max_expression_depth: int = Field(default=200, gt=0)

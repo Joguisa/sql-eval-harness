@@ -42,6 +42,8 @@ ACCEPTED = [
     "coalesce(a, b, 1), total(a), abs(a), typeof(a), instr(b, 'x'), replace(b, 'a', 'b') FROM t",
     'SELECT "t"."a" AS "x y", [b], `c` FROM main.t',
     "SELECT 1 -- ; DROP TABLE t",
+    "SELECT CURRENT_DATE, CURRENT_TIME, CURRENT_TIMESTAMP",
+    "SELECT date('now'), strftime('%s', 'now')",
 ]
 
 REFUSED = [
@@ -79,6 +81,7 @@ REFUSED = [
     ("SELECT * FROM json_each('[1]')", Verdict.DISALLOWED_FUNCTION),
     ("SELECT " + "abs(" * 60 + "1" + ")" * 60, Verdict.TOO_COMPLEX),
     ("SELECT 1" + " " * LIMIT, Verdict.TOO_LONG),
+    ("SELECT '\ud800'", Verdict.INVALID_TEXT),
 ]
 
 
