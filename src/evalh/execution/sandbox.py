@@ -52,6 +52,10 @@ class _Guard:
     ) -> int:
         if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
             return sqlite3.SQLITE_OK
+        # The authorizer is the only callback SQLite makes while it prepares a statement, and a
+        # chain of CTEs can make preparing take hours; the deadline must hold there as well.
+        if self._past_deadline():
+            return sqlite3.SQLITE_DENY
         if self._may_read(action, first, second, schema) or self._may_call(action, second):
             return sqlite3.SQLITE_OK
         if self.denied is None:
@@ -80,10 +84,12 @@ class _Guard:
         )
 
     def progress(self) -> int:
+        return 1 if self._past_deadline() else 0
+
+    def _past_deadline(self) -> bool:
         if self._clock() > self._deadline:
             self.timed_out = True
-            return 1
-        return 0
+        return self.timed_out
 
 
 class SqliteSandbox:
@@ -124,7 +130,10 @@ class SqliteSandbox:
         if not _is_utf8(sql):
             return Execution(ExecutionStatus.ERROR, detail="the query is not valid UTF-8 text")
         guard = _Guard(self._catalog, started + self._limits.timeout_s, self._clock)
-        connection = self._connect()
+        try:
+            connection = self._connect()
+        except sqlite3.Error as error:
+            return Execution(ExecutionStatus.ERROR, detail=f"cannot open the database: {error}")
         try:
             self._arm(connection, guard)
             cursor = connection.execute(sql)
@@ -224,7 +233,15 @@ def _is_utf8(text: str) -> bool:
 
 
 def _row_bytes(row: tuple[SqlValue, ...]) -> int:
-    return sum(len(value) if isinstance(value, str | bytes) else _SCALAR_BYTES for value in row)
+    return sum(_value_bytes(value) for value in row)
+
+
+def _value_bytes(value: SqlValue) -> int:
+    if isinstance(value, str):
+        return len(value.encode("utf-8"))
+    if isinstance(value, bytes):
+        return len(value)
+    return _SCALAR_BYTES
 
 
 def _is_virtual(sql: str | None) -> bool:

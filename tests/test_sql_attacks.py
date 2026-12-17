@@ -209,6 +209,49 @@ def test_pathological_queries_are_cut_by_the_deadline(world: World, attack: Atta
         assert TIMEOUT_S <= execution.elapsed_s < TIMEOUT_S + TIMEOUT_SLACK_S
 
 
+def cte_chain(levels: int) -> str:
+    ctes = ["c0 AS (SELECT 1 AS x)"] + [
+        f"c{i} AS NOT MATERIALIZED (SELECT x FROM c{i - 1} UNION ALL SELECT x FROM c{i - 1})"
+        for i in range(1, levels)
+    ]
+    return "WITH " + ", ".join(ctes) + f" SELECT count(*) FROM c{levels - 1}"
+
+
+def test_a_cte_chain_that_stalls_preparation_is_refused_before_sqlite_sees_it(
+    world: World,
+) -> None:
+    # Against the sandbox alone, 24 levels did not finish in minutes: SQLite expands the chain
+    # while preparing, before the authorizer or the progress handler can stop it (ADR 0026).
+    execution = GuardedExecutor(world.sandbox, LIMITS).execute(cte_chain(40))
+    assert execution.status is REJECTED
+    assert execution.detail.startswith("too_complex")
+
+
+def test_the_largest_accepted_cte_chain_runs_within_the_deadline(world: World) -> None:
+    execution = GuardedExecutor(world.sandbox, LIMITS).execute(cte_chain(9))
+    assert execution.result is not None
+    assert execution.result.rows == ((2**8,),)
+    assert execution.elapsed_s < TIMEOUT_S
+
+
+@pytest.mark.parametrize(
+    ("sql", "status"),
+    [
+        ("SELECT 1;", OK),
+        ("SELECT 1; -- trailing", OK),
+        ("SELECT 1;;", REJECTED),
+        ("SELECT 1; /* c */ ;", REJECTED),
+    ],
+)
+def test_the_validator_and_sqlite_agree_on_trailing_semicolons(
+    world: World, sql: str, status: ExecutionStatus
+) -> None:
+    guarded = GuardedExecutor(world.sandbox, LIMITS).execute(sql)
+    raw = world.sandbox.run(sql)
+    assert guarded.status is status, guarded.detail
+    assert (raw.status is OK) is (status is OK), raw.detail
+
+
 def test_a_streaming_infinite_query_stops_at_the_row_limit(world: World) -> None:
     execution = world.sandbox.run(
         "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r"

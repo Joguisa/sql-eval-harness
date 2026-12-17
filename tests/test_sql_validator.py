@@ -1,15 +1,16 @@
 import pytest
+import sqlglot
 
 from evalh.execution.policy import ALLOWED_FUNCTIONS, ExecutionLimits
-from evalh.execution.validator import Verdict, check_query
+from evalh.execution.validator import Verdict, check_query, cte_expansion
 
-LIMIT = ExecutionLimits().max_sql_bytes
+LIMITS = ExecutionLimits()
+LIMIT = LIMITS.max_sql_bytes
 
 ACCEPTED = [
     "SELECT 1",
     "select 1 ;",
     "SELECT 1; -- trailing comment",
-    "SELECT 1;;",
     "SELECT ALL a FROM t",
     "SELECT DISTINCT a FROM (SELECT a FROM t) AS s",
     "SELECT a.b, count(*) AS c FROM t AS a JOIN u ON u.a = a.a WHERE a.b LIKE 'x%' "
@@ -53,6 +54,9 @@ REFUSED = [
     ("SELECT FROM WHERE", Verdict.SYNTAX_ERROR),
     ("SELECT 1 # x", Verdict.SYNTAX_ERROR),
     ("SELECT 1; SELECT 2", Verdict.MULTIPLE_STATEMENTS),
+    ("SELECT 1;;", Verdict.MULTIPLE_STATEMENTS),
+    ("SELECT 1;  ;", Verdict.MULTIPLE_STATEMENTS),
+    ("SELECT 1; /* c */ ;", Verdict.MULTIPLE_STATEMENTS),
     ("SELECT 1; DROP TABLE t", Verdict.MULTIPLE_STATEMENTS),
     ("SELECT 1 /* x */; ATTACH DATABASE 'x.db' AS x", Verdict.MULTIPLE_STATEMENTS),
     ("SELECT 1 /* /* */ ; DROP TABLE t; -- */", Verdict.MULTIPLE_STATEMENTS),
@@ -87,22 +91,22 @@ REFUSED = [
 
 @pytest.mark.parametrize("sql", ACCEPTED)
 def test_accepts_read_only_queries(sql: str) -> None:
-    check = check_query(sql, max_bytes=LIMIT)
+    check = check_query(sql, LIMITS)
     assert check.verdict is Verdict.ACCEPTED, check.detail
     assert check.accepted
 
 
 @pytest.mark.parametrize(("sql", "verdict"), REFUSED)
 def test_refuses_everything_else_with_the_reason(sql: str, verdict: Verdict) -> None:
-    check = check_query(sql, max_bytes=LIMIT)
+    check = check_query(sql, LIMITS)
     assert check.verdict is verdict, check.detail
     assert not check.accepted
 
 
 def test_the_size_limit_counts_utf8_bytes() -> None:
     sql = "SELECT '" + "\u00e9" * 10 + "'"
-    assert check_query(sql, max_bytes=len(sql)).verdict is Verdict.TOO_LONG
-    assert check_query(sql, max_bytes=len(sql.encode("utf-8"))).accepted
+    assert check_query(sql, ExecutionLimits(max_sql_bytes=len(sql))).verdict is Verdict.TOO_LONG
+    assert check_query(sql, ExecutionLimits(max_sql_bytes=len(sql.encode("utf-8")))).accepted
 
 
 def test_the_allowlist_leaves_out_unsafe_and_nondeterministic_functions() -> None:
@@ -122,3 +126,43 @@ def test_the_allowlist_leaves_out_unsafe_and_nondeterministic_functions() -> Non
     }
     assert not excluded & ALLOWED_FUNCTIONS
     assert all(name == name.lower() for name in ALLOWED_FUNCTIONS)
+
+
+def cte_chain(levels: int) -> str:
+    ctes = ["c0 AS (SELECT 1 AS x)"] + [
+        f"c{i} AS (SELECT x FROM c{i - 1} UNION ALL SELECT x FROM c{i - 1})"
+        for i in range(1, levels)
+    ]
+    return "WITH " + ", ".join(ctes) + f" SELECT count(*) FROM c{levels - 1}"
+
+
+def expansion(sql: str, cap: int = 10_000) -> int:
+    statement = sqlglot.parse_one(sql, read="sqlite")
+    return cte_expansion(statement, cap=cap)
+
+
+def test_cte_expansion_counts_every_copy_sqlite_makes() -> None:
+    assert expansion("SELECT 1") == 0
+    assert expansion("WITH a AS (SELECT 1) SELECT * FROM a, a AS b") == 2
+    assert expansion("WITH a AS (SELECT 1), b AS (SELECT * FROM a, a) SELECT * FROM b") == 3
+    assert expansion(cte_chain(9)) == 2**9 - 1
+    assert expansion(cte_chain(40), cap=1_000) == 1_001
+
+
+def test_a_recursive_cte_counts_once() -> None:
+    sql = (
+        "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) "
+        "SELECT n FROM r"
+    )
+    assert expansion(sql) == 1
+
+
+def test_a_table_with_a_schema_is_not_a_cte_reference() -> None:
+    assert expansion("WITH t AS (SELECT 1) SELECT * FROM main.t") == 0
+
+
+def test_cte_chains_that_would_stall_sqlite_are_too_complex() -> None:
+    assert check_query(cte_chain(9), LIMITS).accepted
+    check = check_query(cte_chain(10), LIMITS)
+    assert check.verdict is Verdict.TOO_COMPLEX
+    assert "CTE references" in check.detail

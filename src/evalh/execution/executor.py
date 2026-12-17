@@ -14,7 +14,7 @@ class GuardedExecutor:
 
     def execute(self, sql: str) -> Execution:
         """Return the outcome of sql: refused by the validator, or as the runner reports it."""
-        check = check_query(sql, max_bytes=self._limits.max_sql_bytes)
+        check = check_query(sql, self._limits)
         if check.accepted:
             return self._runner.run(sql)
         status = (

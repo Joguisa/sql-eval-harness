@@ -171,6 +171,23 @@ def test_text_that_is_not_utf8_is_an_error_without_raising(sandbox: SqliteSandbo
     assert execution.detail == "the query is not valid UTF-8 text"
 
 
+def test_counts_non_ascii_text_in_bytes_for_the_budget(source: Path, tmp_path: Path) -> None:
+    limits = ExecutionLimits(max_result_bytes=10)
+    sandbox = SqliteSandbox.from_copy(source, tmp_path / "run", limits)
+    execution = sandbox.run("SELECT '\u00e9\u00e9\u00e9' UNION ALL SELECT '\u00e9\u00e9\u00e9'")
+    assert execution.result is not None
+    assert execution.result.rows == (("\u00e9\u00e9\u00e9",),)
+    assert execution.result.truncated
+
+
+def test_a_missing_database_is_an_error_without_raising(source: Path, tmp_path: Path) -> None:
+    sandbox = SqliteSandbox.from_copy(source, tmp_path / "run", LIMITS)
+    (tmp_path / "run" / source.name).unlink()
+    execution = sandbox.run("SELECT 1")
+    assert execution.status is ExecutionStatus.ERROR
+    assert execution.detail.startswith("cannot open the database")
+
+
 def test_an_empty_result_is_ok(sandbox: SqliteSandbox) -> None:
     assert rows(sandbox.run("SELECT Name FROM Artist WHERE ArtistId < 0")) == []
 
