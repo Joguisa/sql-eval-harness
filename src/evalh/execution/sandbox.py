@@ -13,6 +13,8 @@ from evalh.execution.ports import Execution, ExecutionStatus, QueryResult, SqlVa
 from evalh.execution.validator import declared_cte_names
 
 PROGRESS_INTERVAL = 1_000
+# The oldest SQLite the attack battery runs on in CI (ADR 0026).
+MIN_SQLITE_VERSION = (3, 45, 0)
 _SETUP_PRAGMAS = (
     "PRAGMA query_only = ON",
     "PRAGMA trusted_schema = OFF",
@@ -119,6 +121,11 @@ class SqliteSandbox:
         *,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        if sqlite3.sqlite_version_info < MIN_SQLITE_VERSION:
+            raise SandboxError(
+                f"SQLite {sqlite3.sqlite_version} is older than the oldest supported version, "
+                + ".".join(map(str, MIN_SQLITE_VERSION))
+            )
         self._uri = f"{database.resolve().as_uri()}?mode=ro&immutable=1"
         self._limits = limits
         self._clock = clock

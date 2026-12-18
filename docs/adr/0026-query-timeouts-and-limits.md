@@ -95,12 +95,18 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
   directory cleanup.
 - `SqliteSandbox.run` alone does not bound preparation time; the attack battery runs the CTE
   chain only through `GuardedExecutor`, and the architecture rule forbids any other path.
-- Some outcomes depend on the SQLite library Python links, not on the operating system. CI runs
-  Ubuntu 24.04's Python with SQLite 3.45.1; the Windows build used in development bundles
-  3.49.1. Before 3.46.0 the parser stack is fixed, so an expression nested about 33 levels deep
-  fails with `parser stack overflow`, where later versions grow the stack and run it. The
-  validator refuses such nesting before SQLite sees it, so the harness behaves the same on both;
-  the attack battery passes on both versions, and the run manifest will record the version.
+- **The oldest supported SQLite is 3.45.0**, and `SqliteSandbox` refuses an older library
+  with `SandboxError`. CI exercises 3.45.1: the `check` job runs on `ubuntu-24.04`, where uv
+  picks the system Python 3.12.3, which links the system SQLite. If CI moves to another image
+  or to a Python uv downloads, the oldest version is no longer exercised and this note must be
+  revised with it. Development on Windows uses the SQLite bundled with Python, 3.49.1.
+- Some outcomes depend on that library, not on the operating system. Before 3.46.0 the parser
+  stack is fixed, so an expression nested about 33 levels deep fails with
+  `parser stack overflow`, where later versions grow the stack and run it. The validator
+  refuses such nesting before SQLite sees it, so the harness behaves the same on both; the
+  attack battery passes on both versions. The run manifest records `sqlite3.sqlite_version`
+  and the sqlglot version from the pull request that wires scoring into the runner (PR 5 of
+  M2, ADR 0030).
 - Timeouts depend on the machine: a correct but slow query can time out on a slower one. Gold
   queries must run far below the deadline, which `suite validate` checks.
 - The limits become settings of the experiment file when the runner scores trials (ADR 0030),

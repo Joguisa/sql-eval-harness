@@ -333,3 +333,12 @@ def test_an_execution_has_a_result_exactly_when_it_is_ok() -> None:
         Execution(ExecutionStatus.OK)
     with pytest.raises(ValueError, match="exactly when"):
         Execution(ExecutionStatus.ERROR, QueryResult((), (), truncated=False))
+
+
+def test_refuses_a_sqlite_older_than_the_supported_minimum(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 44, 2))
+    monkeypatch.setattr(sqlite3, "sqlite_version", "3.44.2")
+    with pytest.raises(SandboxError, match=r"3\.44\.2 is older .* 3\.45\.0"):
+        SqliteSandbox(source, LIMITS)
