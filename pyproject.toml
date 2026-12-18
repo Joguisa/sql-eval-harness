@@ -129,6 +129,16 @@ source_modules = [
 ]
 forbidden_modules = ["anthropic", "httpx2", "sqlite3", "yaml"]
 
+# Generated SQL reaches SQLite only through GuardedExecutor (ADR 0025): the composition root
+# builds the sandbox and passes it on as a QueryRunner, so a module added later, such as the
+# text2sql task, cannot reach the raw adapter either.
+[[tool.importlinter.contracts]]
+id = "sandbox-behind-the-validator"
+name = "Only the composition root imports the raw SQLite sandbox"
+type = "protected"
+protected_modules = ["evalh.execution.sandbox"]
+allowed_importers = ["evalh.cli"]
+
 [tool.codespell]
 # iif is the name of a SQLite function, not a misspelling of "if".
 ignore-words-list = "iif"

@@ -67,12 +67,15 @@ Rules:
 - Core types and ports never import an adapter, a client library, or the edge.
 - Only adapters talk to the network; tests use `FakeProvider` and never a real API.
 - Generated SQL reaches a database only through `GuardedExecutor`, and only
-  `evalh.execution.sandbox` opens a database for it.
+  `evalh.execution.sandbox` opens a database for it. Only `evalh.cli`, the composition root,
+  may import the sandbox; every other module receives it as a `QueryRunner`.
 - Secrets reach the code only through `evalh.config.Settings`, and logs only through
   `evalh.logging_setup`.
 
 `uv run just imports` checks these rules with `import-linter`, and `uv run just check` and CI
 run it (ADR 0021). The contracts live in `[tool.importlinter]` in `pyproject.toml`: the layers
-of the table, the independence of the provider adapters, and a ban on `anthropic`, `httpx2`,
-`sqlite3`, and `yaml` in core types, ports, and the application. A new module is checked only
-once it is added to a layer of the contract.
+of the table, the independence of the provider adapters, a ban on `anthropic`, `httpx2`,
+`sqlite3`, and `yaml` in core types, ports, and the application, and a `protected` contract
+that lets only `evalh.cli` import `evalh.execution.sandbox`. A new module is checked by the
+layers only once it is added to a layer of the contract; the `protected` contract covers every
+module without changes.
