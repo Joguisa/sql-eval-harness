@@ -106,3 +106,15 @@ A major upgrade is a deliberate change that reruns the validator corpus tests.
   class is added with a test. The corpus tests list every construct the suite uses.
 - sqlglot writes a warning through the `sqlglot` logger when it falls back to `Command`; the
   record carries the model's SQL, which is not a secret, and goes through the redacting handler.
+- Known false rejections, a documented limitation of the metric: `printf` and `format` (refused
+  by design, ADR 0025), the JSON functions, a top-level `VALUES` statement, and type names
+  sqlglot does not parse (`UNSIGNED BIG INT`, `NATIVE CHARACTER`).
+
+### Decided for later pull requests
+
+- Scoring (PR 5 of M2) records a validator rejection as its own outcome,
+  `rejected_by_validator`, with the verdict and its detail as the reason; it is never scored
+  as a wrong result, so the false rejections above stay visible in reports.
+- `suite validate` (PR 4a) runs every reference query through the same `check_query` and the
+  same limits as model answers, so a reference query can never be one the harness would
+  refuse from a model.

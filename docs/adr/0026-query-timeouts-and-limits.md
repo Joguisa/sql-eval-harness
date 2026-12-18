@@ -111,3 +111,10 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
   queries must run far below the deadline, which `suite validate` checks.
 - The limits become settings of the experiment file when the runner scores trials (ADR 0030),
   and from then on they are covered by the configuration hash of the run.
+
+### Decided for later pull requests
+
+- Scoring (PR 5 of M2) bounds how many queries run at once. With `temp_store=FILE` each query
+  cut by the deadline can write hundreds of megabytes of temporary files, so the bound, a
+  setting of the experiment file, caps the disk a run can use at about that size times the
+  number of queries in flight.
