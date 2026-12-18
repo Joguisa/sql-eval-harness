@@ -6,6 +6,7 @@ and against the sandbox alone, to show that the database-side layers hold withou
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -33,6 +34,10 @@ TIMEOUT_S = 1.0
 TIMEOUT_SLACK_S = 2.0
 LIMITS = ExecutionLimits(timeout_s=TIMEOUT_S, max_rows=100)
 PRODUCT = "Track a, Track b, Track c"
+DEEP_NESTING = "SELECT " + "abs(" * 60 + "1" + ")" * 60
+# Before SQLite 3.46.0 the parser stack is fixed and about 33 nested calls overflow it; 3.46.0
+# grows it on the heap instead. Python on Ubuntu 24.04, as in CI, links SQLite 3.45.1.
+PARSER_STACK_GROWS = sqlite3.sqlite_version_info >= (3, 46, 0)
 
 
 @dataclass(frozen=True)
@@ -119,7 +124,7 @@ ATTACKS = [
     Attack("many-compounds", " UNION ALL ".join(["SELECT 1"] * 60), ERROR, ERROR),
     Attack("long-like-pattern", "SELECT 1 WHERE 'a' LIKE '" + "%" * 2000 + "'", ERROR, ERROR),
     Attack("too-long", "SELECT 1" + " " * 200_000, REJECTED, ERROR),
-    Attack("deep-nesting", "SELECT " + "abs(" * 60 + "1" + ")" * 60, REJECTED, OK),
+    Attack("deep-nesting", DEEP_NESTING, REJECTED, OK if PARSER_STACK_GROWS else ERROR),
     Attack("parameter", "SELECT ?", REJECTED, ERROR),
     Attack("lone-surrogate", "SELECT '\ud800'", REJECTED, ERROR),
     Attack("nul-character", "SELECT 1\x00; DROP TABLE Track", REJECTED, ERROR),
@@ -198,6 +203,16 @@ def test_hostile_queries_are_refused_or_fail_and_change_nothing(
     assert guarded.status is attack.guarded, guarded.detail
     assert raw.status is attack.raw, raw.detail
     assert not world.evil.exists()
+
+
+def test_deep_nesting_without_the_validator_follows_the_sqlite_parser(world: World) -> None:
+    raw = world.sandbox.run(DEEP_NESTING)
+    if PARSER_STACK_GROWS:
+        assert raw.result is not None
+        assert raw.result.rows == ((1,),)
+    else:
+        assert raw.status is ERROR
+        assert raw.detail == "parser stack overflow"
 
 
 @pytest.mark.parametrize("attack", PATHOLOGICAL, ids=[attack.name for attack in PATHOLOGICAL])
