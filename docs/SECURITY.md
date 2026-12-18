@@ -120,13 +120,15 @@ From M2 on, the harness runs SQL written by the models it evaluates, and treats 
 input. Three independent layers stand between that text and the suite's database:
 
 1. The validator (ADR 0024) accepts one `SELECT` or set operation, with an optional `WITH`, by
-   an allowlist walk over the sqlglot tree, and refuses unknown functions.
+   an allowlist walk over the sqlglot tree, refuses unknown functions, and bounds how much
+   SQLite would expand CTE references, which no SQLite callback can interrupt.
 2. The sandbox (ADR 0025) runs the query on a private copy, opened read-only and immutable,
-   with an authorizer that allows only reads of the database's own tables and calls of
-   allowlisted functions. The authorizer is the boundary: it holds even if the validator is
-   wrong.
+   with an authorizer that allows only reads of the database's own tables, row counts of
+   CTEs the statement declares, and calls of allowlisted functions. The authorizer is the
+   boundary: it holds even if the validator is wrong. Only `evalh.cli` may import the sandbox,
+   an import-linter contract; everything else reaches it through the validator.
 3. Limits (ADR 0026) cut queries at a deadline, cap the rows, the size of every value and of
-   the text, and keep temporary storage on files so that memory stays bounded.
+   the text, keep temporary storage on files, and cap SQLite's heap for the whole process.
 
 `tests/test_sql_attacks.py` runs every known attack (comment injection, stacked statements,
 `ATTACH`, `VACUUM INTO`, `PRAGMA`, extension loading, writes, cartesian products, unbounded

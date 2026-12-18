@@ -81,9 +81,12 @@ lets the text reach the sandbox.
 
      | Case | Time | Memory growth |
      |---|---|---|
-     | 871 copies of a trivial body | 0.02 s, 0.05 s | 4 MiB, under 1 MiB |
-     | 13 copies of a body with 115 `IN` lists | 0.08 s, 0.20 s | 194 MiB, 148 MiB |
-     | 8,100 literals, no CTE | under 0.01 s | 5 MiB, under 1 MiB |
+     | 993 copies of a trivial body (7,848 nodes) | 0.02 s, 0.02 s | 4 MiB, under 1 MiB |
+     | 13 copies of a body with 156 `IN` lists | 0.12 s, 0.32 s | 262 MiB, 212 MiB |
+     | 8,100 literals, no CTE | 0.01 s, 0.01 s | 5 MiB, under 1 MiB |
+
+     The second row is the most memory the limits allow: about 2,000 `IN` lists in all, since
+     each costs about five nodes per copy and a filter stops at 200 terms (ADR 0026).
 
      A test runs them under the default heap cap and keeps each under half of the default
      deadline. The validator cannot bound memory exactly, since the cost of an `IN` list does

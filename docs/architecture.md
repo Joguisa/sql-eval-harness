@@ -51,6 +51,7 @@ flowchart LR
     executor --> validator
     executor --> xports
     sandbox --> xports
+    sandbox --> validator
 ```
 
 | Layer | Modules | May depend on |
@@ -58,7 +59,7 @@ flowchart LR
 | Core types | `evalh.models` | pydantic only |
 | Ports | `evalh.providers.base` | core types |
 | Application | `evalh.runner.plan`, `evalh.runner.runner` (ADR 0017), `evalh.runner.ports` (ADR 0022), `evalh.runner.estimate` and `evalh.runner.budget` (ADR 0018), `evalh.execution.ports`, `evalh.execution.policy`, `evalh.execution.validator` (sqlglot, ADR 0024), and `evalh.execution.executor` | core types and ports; the runner reaches the store and the cache only through the `RunStore` and `ResponseStore` protocols of `evalh.runner.ports` and logs through `evalh.logging_setup.correlation_scope` |
-| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019), `evalh.execution.sandbox` (SQLite, ADRs 0025 and 0026); later the Ollama provider | ports and core types; their own client libraries |
+| Adapters | `evalh.providers.fake_provider`, `evalh.runner.store` (SQLite, ADR 0015), `evalh.runner.cache` (files, ADR 0016), `evalh.providers.anthropic_provider` (ADR 0019), `evalh.execution.sandbox` (SQLite, ADRs 0025 and 0026); later the Ollama provider | ports and core types; their own client libraries; the sandbox also uses the validator's parser to learn which CTEs a statement declares |
 | Edge | `evalh.config` (settings and experiment files), `evalh.pricing` (`pricing.yaml`), `evalh.yaml_loading` (safe YAML only), `evalh.suite` (case files), `evalh.manifest`, and above them `evalh.cli` (ADR 0020) | anything above; nothing above depends on them |
 | Shared utility | `evalh.logging_setup` (ADR 0014) | the standard library only; every layer may import it |
 

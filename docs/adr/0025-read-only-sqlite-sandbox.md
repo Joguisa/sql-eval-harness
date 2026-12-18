@@ -89,7 +89,10 @@ statement after the first, even one hidden from sqlglot by comments.
   and the refusal is recorded as such, not as a wrong result.
 - The module list is read once per sandbox. A SQLite build without `PRAGMA module_list`
   returns no modules; there, `SELECT count(*) FROM json_each('[1, 2]')` is still refused,
-  because the statement declares no CTE of that name. `pragma_*` functions stay refused by the
+  because the statement declares no CTE of that name. The declared names ignore scope, so a
+  statement that also declares a CTE named `json_each` somewhere would let that count run on
+  such a build, through the sandbox alone; it counts a literal and reads nothing else, and the
+  validator refuses it. `pragma_*` functions stay refused by the
   `SQLITE_PRAGMA` action they also trigger.
 - Text that is not valid UTF-8 is an `error` outcome, not an exception.
 - Adding a function to the allowlist is a policy change: it needs a test and a note here.

@@ -46,7 +46,7 @@ recursive CTE with no function call, took the process to 5 GB.
 | `max_columns` | 100 | `SQLITE_LIMIT_COLUMN` |
 
 `max_sql_bytes` was 100,000 until a 78 KB query without CTEs used 439 MB (point 7); 16 KiB is far
-above any reference query and keeps the worst query the validator accepts near 200 MB.
+above any reference query and keeps the worst query the validator accepts near 250 MB.
 
 The expression depth counts chained operators too: at 100, a filter of 101 terms joined by
 `AND` already fails, so the default leaves room for long but legitimate filters.
@@ -92,8 +92,8 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
      enforced by allocating one blob just past it, and raises `SandboxError` otherwise.
    - A query that reaches the cap fails with `MemoryError` within a fraction of a second; the
      sandbox records it as an `error` outcome, "out of memory", and connections stay usable.
-   - The validator stays the first bound: under its limits the worst query measured uses 194
-     MiB (3.49.1) and 148 MiB (3.45.1), and reference-style queries all run under a sixteenth
+   - The validator stays the first bound: under its limits the worst query measured uses 262
+     MiB (3.49.1) and 212 MiB (3.45.1), and reference-style queries all run under a sixteenth
      of the default cap.
 
 ## Alternatives

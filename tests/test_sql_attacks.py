@@ -267,8 +267,8 @@ def test_nested_ctes_with_one_name_are_counted_by_scope(world: World) -> None:
 
 def fan_out(body: str, fan: int = 31) -> str:
     """c2 reads c1 fan times and c1 reads c0 fan times: 1 + fan * (1 + fan) copies of bodies."""
-    c1 = " UNION ALL ".join(["SELECT x FROM c0"] * fan)
-    c2 = " UNION ALL ".join(["SELECT x FROM c1"] * fan)
+    c1 = " UNION ALL ".join(["SELECT * FROM c0"] * fan)
+    c2 = " UNION ALL ".join(["SELECT * FROM c1"] * fan)
     return f"WITH c0 AS ({body}), c1 AS ({c1}), c2 AS ({c2}) SELECT count(*) FROM c2"
 
 
@@ -285,8 +285,8 @@ def in_lists(count: int) -> str:
 
 # The largest expansions the default limits accept, by copies and by size (ADR 0024).
 LARGEST_ACCEPTED = {
-    "871-copies": fan_out("SELECT 1 AS x", fan=29),
-    "13-copies-of-115-in-lists": fan_out(in_lists(115), fan=3),
+    "993-copies": fan_out("SELECT 1"),
+    "13-copies-of-156-in-lists": fan_out(in_lists(156), fan=3),
     "8100-literals-without-ctes": in_list(8_100),
 }
 HEAP_PROBE = r"""
