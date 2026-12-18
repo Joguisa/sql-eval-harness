@@ -42,10 +42,15 @@ statement after the first, even one hidden from sqlglot by comments.
 4. **The authorizer is the primary boundary.** `set_authorizer` allows exactly:
    - `SQLITE_SELECT` and `SQLITE_RECURSIVE`;
    - `SQLITE_READ` of a table in the read allowlist, in the `main` schema;
-   - `SQLITE_READ` with an empty column name of a source that is neither the catalog
-     (`sqlite_*`) nor a virtual table module listed by `PRAGMA module_list` (`json_each`,
-     `fts5`, `rtree`, and others): SQLite reports `count(*)` this way, and its source can be a
-     CTE, which is not a table. Such a read exposes a row count, never a value;
+   - `SQLITE_READ` with an empty column name of a CTE that the statement declares, unless it
+     is named like the catalog (`sqlite_*`) or a virtual table module listed by
+     `PRAGMA module_list` (`json_each`, `fts5`, `rtree`, and others). SQLite reports
+     `count(*)` this way; probes on 3.45.1 and 3.49.1 showed the source is the base table
+     when SQLite flattens a CTE or subquery, and the CTE itself when it cannot (recursive,
+     `DISTINCT`, `LIMIT`, `MATERIALIZED`). Such a read exposes a row count, never a value.
+     The declared names come from parsing the text with sqlglot, only when such a read
+     appears; text that does not parse declares none. Allowing only catalog tables, as first
+     proposed, would refuse `count(*)` over those CTEs, which correct answers use;
    - `SQLITE_FUNCTION` for names in `ALLOWED_FUNCTIONS`.
 
    Every other action is denied: writes, DDL, `ATTACH`, `DETACH`, `PRAGMA`, transactions, and
@@ -83,9 +88,9 @@ statement after the first, even one hidden from sqlglot by comments.
 - A model answer that queries the catalog (`sqlite_master`) or uses JSON functions is refused,
   and the refusal is recorded as such, not as a wrong result.
 - The module list is read once per sandbox. A SQLite build without `PRAGMA module_list`
-  returns no modules; there, `SELECT count(*) FROM json_each('[1, 2]')` would run without the
-  validator, counting the elements of a literal and reading nothing outside the query.
-  `pragma_*` functions stay refused by the `SQLITE_PRAGMA` action they also trigger.
+  returns no modules; there, `SELECT count(*) FROM json_each('[1, 2]')` is still refused,
+  because the statement declares no CTE of that name. `pragma_*` functions stay refused by the
+  `SQLITE_PRAGMA` action they also trigger.
 - Text that is not valid UTF-8 is an `error` outcome, not an exception.
 - Adding a function to the allowlist is a policy change: it needs a test and a note here.
 - The read allowlist comes from the database's own schema, so the sandbox works for any suite

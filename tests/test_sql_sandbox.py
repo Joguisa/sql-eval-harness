@@ -217,12 +217,40 @@ def test_reads_every_user_table_and_no_internal_one(sandbox: SqliteSandbox) -> N
             7,
         ),
         ("SELECT count(*) FROM Track JOIN Album USING (AlbumId)", TRACKS),
+        # SQLite cannot flatten these CTEs, so count(*) reads the CTE itself by name.
+        ("WITH d AS (SELECT DISTINCT TrackId FROM Track) SELECT count(*) FROM d", TRACKS),
+        ("WITH m AS MATERIALIZED (SELECT Name FROM Track) SELECT count(*) FROM m", TRACKS),
+        ("WITH l AS NOT MATERIALIZED (SELECT Name FROM Track LIMIT 10) SELECT count(*) FROM l", 10),
+        ("WITH Upper AS (SELECT DISTINCT TrackId FROM Track) SELECT count(*) FROM upper", TRACKS),
+        (
+            "SELECT count(*) FROM (WITH d AS (SELECT DISTINCT TrackId FROM Track) "
+            "SELECT count(*) FROM d)",
+            1,
+        ),
     ],
 )
 def test_counts_rows_of_tables_subqueries_and_ctes(
     sandbox: SqliteSandbox, sql: str, expected: int
 ) -> None:
     assert rows(sandbox.run(sql)) == [(expected,)]
+    assert rows(GuardedExecutor(sandbox, LIMITS).execute(sql)) == [(expected,)]
+
+
+def test_a_count_of_an_undeclared_source_is_refused_without_module_list(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Builds without PRAGMA module_list give no module names to exclude; json_each is then
+    # refused only because the statement declares no CTE of that name.
+    monkeypatch.setattr("evalh.execution.sandbox._module_names", lambda _connection: frozenset())
+    sandbox = SqliteSandbox.from_copy(source, tmp_path / "run", LIMITS)
+    execution = sandbox.run("SELECT count(*) FROM json_each('[1, 2]')")
+    assert execution.status is ExecutionStatus.REJECTED
+    assert "json_each" in execution.detail
+    declared = sandbox.run(
+        "WITH json_rows AS MATERIALIZED (SELECT 1 UNION ALL SELECT 2) "
+        "SELECT count(*) FROM json_rows"
+    )
+    assert rows(declared) == [(2,)]
 
 
 @pytest.mark.parametrize("name", sorted(ALLOWED_FUNCTIONS))

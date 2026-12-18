@@ -10,6 +10,7 @@ from pathlib import Path
 
 from evalh.execution.policy import ALLOWED_FUNCTIONS, ExecutionLimits
 from evalh.execution.ports import Execution, ExecutionStatus, QueryResult, SqlValue
+from evalh.execution.validator import declared_cte_names
 
 PROGRESS_INTERVAL = 1_000
 _SETUP_PRAGMAS = (
@@ -35,8 +36,12 @@ class SandboxError(Exception):
 class _Guard:
     """Per-query authorizer and deadline, remembering why the statement was stopped."""
 
-    def __init__(self, catalog: _Catalog, deadline: float, clock: Callable[[], float]):
+    def __init__(
+        self, catalog: _Catalog, sql: str, deadline: float, clock: Callable[[], float]
+    ) -> None:
         self._catalog = catalog
+        self._sql = sql
+        self._ctes: frozenset[str] | None = None
         self._deadline = deadline
         self._clock = clock
         self.denied: str | None = None
@@ -70,10 +75,22 @@ class _Guard:
         name = table.lower()
         if name in self._catalog.tables:
             return True
-        # count(*) reads its source with an empty column name, and that source can be a CTE,
-        # which is not a table. Such a read exposes a row count, never a value; it is still
-        # refused for the catalog and for virtual table modules such as json_each.
-        return column == "" and not name.startswith("sqlite_") and name not in self._catalog.modules
+        # count(*) reads its source with an empty column name. When SQLite cannot flatten a CTE
+        # (recursive, DISTINCT, LIMIT, MATERIALIZED), that source is the CTE itself. Such a read
+        # exposes a row count, never a value, and is allowed only for a CTE the statement
+        # declares, never for the catalog or a virtual table module such as json_each.
+        return (
+            column == ""
+            and not name.startswith("sqlite_")
+            and name not in self._catalog.modules
+            and name in self._declared_ctes()
+        )
+
+    def _declared_ctes(self) -> frozenset[str]:
+        # Parsed only when such a read appears, which few queries cause.
+        if self._ctes is None:
+            self._ctes = declared_cte_names(self._sql)
+        return self._ctes
 
     @staticmethod
     def _may_call(action: int, function: str | None) -> bool:
@@ -129,7 +146,7 @@ class SqliteSandbox:
         started = self._clock()
         if not _is_utf8(sql):
             return Execution(ExecutionStatus.ERROR, detail="the query is not valid UTF-8 text")
-        guard = _Guard(self._catalog, started + self._limits.timeout_s, self._clock)
+        guard = _Guard(self._catalog, sql, started + self._limits.timeout_s, self._clock)
         try:
             connection = self._connect()
         except sqlite3.Error as error:

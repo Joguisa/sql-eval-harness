@@ -2,7 +2,7 @@ import pytest
 import sqlglot
 
 from evalh.execution.policy import ALLOWED_FUNCTIONS, ExecutionLimits
-from evalh.execution.validator import Verdict, check_query, cte_expansion
+from evalh.execution.validator import Verdict, check_query, cte_expansion, declared_cte_names
 
 LIMITS = ExecutionLimits()
 LIMIT = LIMITS.max_sql_bytes
@@ -217,3 +217,11 @@ def test_a_large_body_copied_a_few_times_is_too_complex() -> None:
     check = check_query(f"WITH a AS ({body}) SELECT * FROM {five}", LIMITS)
     assert check.verdict is Verdict.TOO_COMPLEX
     assert "nodes" in check.detail
+
+
+def test_declared_cte_names_cover_every_scope_and_fail_closed() -> None:
+    sql = "WITH A AS (SELECT 1), b AS (WITH c AS (SELECT 1) SELECT * FROM c) SELECT * FROM a, b"
+    assert declared_cte_names(sql) == {"a", "b", "c"}
+    assert declared_cte_names("SELECT 1") == frozenset()
+    assert declared_cte_names("WITH a AS (") == frozenset()
+    assert declared_cte_names("SELECT " + "(" * 5_000 + "1" + ")" * 5_000) == frozenset()

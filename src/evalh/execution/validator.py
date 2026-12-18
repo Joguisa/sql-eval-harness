@@ -135,6 +135,20 @@ def _check_tree(statement: exp.Expr, limits: ExecutionLimits) -> QueryCheck:
     return QueryCheck(Verdict.ACCEPTED)
 
 
+def declared_cte_names(sql: str) -> frozenset[str]:
+    """Return the lowercase names of the CTEs that sql declares; none if it does not parse."""
+    try:
+        parsed = sqlglot.parse(sql, read="sqlite")
+    except (SqlglotError, RecursionError, ValueError):
+        return frozenset()
+    return frozenset(
+        cte.alias_or_name.lower()
+        for statement in parsed
+        if statement is not None
+        for cte in statement.find_all(exp.CTE)
+    )
+
+
 class Expansion(NamedTuple):
     """What SQLite builds to prepare a statement: CTE bodies copied, and nodes in all."""
 
