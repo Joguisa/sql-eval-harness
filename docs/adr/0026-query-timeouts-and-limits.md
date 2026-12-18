@@ -94,6 +94,12 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
   directory cleanup.
 - `SqliteSandbox.run` alone does not bound preparation time; the attack battery runs the CTE
   chain only through `GuardedExecutor`, and the architecture rule forbids any other path.
+- Some outcomes depend on the SQLite library Python links, not on the operating system. CI runs
+  Ubuntu 24.04's Python with SQLite 3.45.1; the Windows build used in development bundles
+  3.49.1. Before 3.46.0 the parser stack is fixed, so an expression nested about 33 levels deep
+  fails with `parser stack overflow`, where later versions grow the stack and run it. The
+  validator refuses such nesting before SQLite sees it, so the harness behaves the same on both;
+  the attack battery passes on both versions, and the run manifest will record the version.
 - Timeouts depend on the machine: a correct but slow query can time out on a slower one. Gold
   queries must run far below the deadline, which `suite validate` checks.
 - The limits become settings of the experiment file when the runner scores trials (ADR 0030),
