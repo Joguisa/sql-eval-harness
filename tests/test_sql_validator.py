@@ -128,25 +128,53 @@ def test_the_allowlist_leaves_out_unsafe_and_nondeterministic_functions() -> Non
     assert all(name == name.lower() for name in ALLOWED_FUNCTIONS)
 
 
-def cte_chain(levels: int) -> str:
+def cte_chain(levels: int, fan: int = 2) -> str:
+    """A chain where each CTE reads the previous one fan times: (fan^levels - 1) / (fan - 1)."""
     ctes = ["c0 AS (SELECT 1 AS x)"] + [
-        f"c{i} AS (SELECT x FROM c{i - 1} UNION ALL SELECT x FROM c{i - 1})"
+        f"c{i} AS (" + " UNION ALL ".join([f"SELECT x FROM c{i - 1}"] * fan) + ")"
         for i in range(1, levels)
     ]
     return "WITH " + ", ".join(ctes) + f" SELECT count(*) FROM c{levels - 1}"
 
 
-def expansion(sql: str, cap: int = 10_000) -> int:
-    statement = sqlglot.parse_one(sql, read="sqlite")
-    return cte_expansion(statement, cap=cap)
+def nested_same_name(levels: int) -> str:
+    query = "SELECT 1 AS x"
+    for _ in range(levels):
+        query = f"WITH a AS ({query}) SELECT x FROM a UNION ALL SELECT x FROM a"
+    return query
+
+
+def copies(sql: str) -> int:
+    return cte_expansion(sqlglot.parse_one(sql, read="sqlite")).copies
 
 
 def test_cte_expansion_counts_every_copy_sqlite_makes() -> None:
-    assert expansion("SELECT 1") == 0
-    assert expansion("WITH a AS (SELECT 1) SELECT * FROM a, a AS b") == 2
-    assert expansion("WITH a AS (SELECT 1), b AS (SELECT * FROM a, a) SELECT * FROM b") == 3
-    assert expansion(cte_chain(9)) == 2**9 - 1
-    assert expansion(cte_chain(40), cap=1_000) == 1_001
+    assert copies("SELECT 1") == 0
+    assert copies("WITH a AS (SELECT 1) SELECT * FROM a, a AS b") == 2
+    assert copies("WITH a AS (SELECT 1), b AS (SELECT * FROM a, a) SELECT * FROM b") == 3
+    assert copies(cte_chain(9)) == 2**9 - 1
+
+
+def test_the_count_multiplies_along_a_chain() -> None:
+    assert copies(cte_chain(6, fan=3)) == (3**6 - 1) // 2
+    assert copies(cte_chain(4, fan=5)) == (5**4 - 1) // 4
+    assert copies(cte_chain(40)) == 2**40 - 1
+
+
+def test_every_reference_to_the_same_cte_is_a_copy() -> None:
+    assert copies("WITH a AS (SELECT 1 AS x) SELECT * FROM a, a AS b, a AS c") == 3
+    sql = (
+        "WITH a AS (SELECT 1 AS x), b AS (SELECT a.x FROM a, a AS a2, a AS a3, a AS a4) "
+        "SELECT * FROM b UNION ALL SELECT * FROM b UNION ALL SELECT * FROM b"
+    )
+    assert copies(sql) == 3 * (1 + 4)
+
+
+def test_a_cte_that_shadows_an_outer_one_is_a_separate_body() -> None:
+    # Each level reads the level below it twice; resolving names globally would see a
+    # recursive reference here and count 2 copies at any depth.
+    assert copies(nested_same_name(3)) == 2**4 - 2
+    assert copies(nested_same_name(12)) == 2**13 - 2
 
 
 def test_a_recursive_cte_counts_once() -> None:
@@ -154,15 +182,38 @@ def test_a_recursive_cte_counts_once() -> None:
         "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) "
         "SELECT n FROM r"
     )
-    assert expansion(sql) == 1
+    assert copies(sql) == 1
 
 
 def test_a_table_with_a_schema_is_not_a_cte_reference() -> None:
-    assert expansion("WITH t AS (SELECT 1) SELECT * FROM main.t") == 0
+    assert copies("WITH t AS (SELECT 1) SELECT * FROM main.t") == 0
 
 
-def test_cte_chains_that_would_stall_sqlite_are_too_complex() -> None:
+def test_the_expanded_size_counts_each_copy_of_a_body() -> None:
+    body = "SELECT x FROM (SELECT 1 AS x) WHERE x IN (" + ", ".join(["0"] * 1_000) + ")"
+    alone = cte_expansion(sqlglot.parse_one(body, read="sqlite")).nodes
+    three = cte_expansion(
+        sqlglot.parse_one(f"WITH a AS ({body}) SELECT * FROM a, a AS b, a AS c", read="sqlite")
+    ).nodes
+    assert alone > 1_000
+    assert 3 * alone < three < 3 * alone + 50
+
+
+def test_cte_expansion_beyond_the_limits_is_too_complex() -> None:
     assert check_query(cte_chain(9), LIMITS).accepted
-    check = check_query(cte_chain(10), LIMITS)
+    assert check_query(cte_chain(10), LIMITS).verdict is Verdict.TOO_COMPLEX
+    assert check_query(cte_chain(6, fan=3), LIMITS).accepted
+    assert check_query(cte_chain(7, fan=3), LIMITS).verdict is Verdict.TOO_COMPLEX
+    assert check_query(nested_same_name(8), LIMITS).accepted
+    check = check_query(nested_same_name(9), LIMITS)
     assert check.verdict is Verdict.TOO_COMPLEX
     assert "CTE references" in check.detail
+
+
+def test_a_large_body_copied_a_few_times_is_too_complex() -> None:
+    body = "SELECT x FROM (SELECT 1 AS x) WHERE x IN (" + ",".join(["0"] * 45_000) + ")"
+    assert check_query(f"WITH a AS ({body}) SELECT * FROM a", LIMITS).accepted
+    five = ", ".join(f"a AS a{i}" for i in range(5))
+    check = check_query(f"WITH a AS ({body}) SELECT * FROM {five}", LIMITS)
+    assert check.verdict is Verdict.TOO_COMPLEX
+    assert "nodes" in check.detail

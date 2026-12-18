@@ -41,3 +41,4 @@ class ExecutionLimits(BaseModel):
     max_like_pattern_bytes: int = Field(default=1_000, gt=0)
     max_columns: int = Field(default=100, gt=0)
     max_cte_expansion: int = Field(default=1_000, gt=0)
+    max_expanded_nodes: int = Field(default=200_000, gt=0)

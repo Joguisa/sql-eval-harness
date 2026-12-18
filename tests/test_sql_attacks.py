@@ -249,6 +249,55 @@ def test_the_largest_accepted_cte_chain_runs_within_the_deadline(world: World) -
     assert execution.elapsed_s < TIMEOUT_S
 
 
+def nested_same_name(levels: int) -> str:
+    query = "SELECT 1 AS x"
+    for _ in range(levels):
+        query = f"WITH a AS ({query}) SELECT x FROM a UNION ALL SELECT x FROM a"
+    return f"SELECT count(*) FROM ({query})"
+
+
+def test_nested_ctes_with_one_name_are_counted_by_scope(world: World) -> None:
+    # Without scope resolution the validator counted 2 copies here and SQLite did not finish
+    # preparing 12 levels in 25 seconds outside the sandbox.
+    execution = GuardedExecutor(world.sandbox, LIMITS).execute(nested_same_name(12))
+    assert execution.status is REJECTED
+    assert execution.detail.startswith("too_complex")
+
+
+def fan_out(body: str, fan: int = 31) -> str:
+    """c2 reads c1 fan times and c1 reads c0 fan times: 1 + fan * (1 + fan) copies of bodies."""
+    c1 = " UNION ALL ".join(["SELECT x FROM c0"] * fan)
+    c2 = " UNION ALL ".join(["SELECT x FROM c1"] * fan)
+    return f"WITH c0 AS ({body}), c1 AS ({c1}), c2 AS ({c2}) SELECT count(*) FROM c2"
+
+
+def in_list(values: int) -> str:
+    return "SELECT x FROM (SELECT 1 AS x) WHERE x IN (" + ",".join(["0"] * values) + ")"
+
+
+# The largest expansions the default limits accept, by copies and by size (ADR 0024).
+LARGEST_ACCEPTED = {
+    "993-copies": fan_out(in_list(90)),
+    "4-copies-of-99-kb": (
+        f"WITH c0 AS NOT MATERIALIZED ({in_list(49_400)}) "
+        + " UNION ALL ".join(["SELECT count(*) FROM c0"] * 4)
+    ),
+}
+# SQLite prepares a statement without checking the deadline; half of the default deadline.
+PREPARE_BOUND_S = 2.5
+
+
+@pytest.mark.parametrize("sql", LARGEST_ACCEPTED.values(), ids=LARGEST_ACCEPTED.keys())
+def test_the_largest_accepted_expansions_finish_well_within_the_deadline(
+    world: World, sql: str
+) -> None:
+    limits = ExecutionLimits()
+    sandbox = SqliteSandbox(world.run_dir / world.source.name, limits)
+    execution = GuardedExecutor(sandbox, limits).execute(sql)
+    assert execution.status is OK, execution.detail
+    assert execution.elapsed_s < PREPARE_BOUND_S
+
+
 @pytest.mark.parametrize(
     ("sql", "status"),
     [

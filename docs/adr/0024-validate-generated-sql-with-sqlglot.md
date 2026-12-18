@@ -62,10 +62,22 @@ lets the text reach the sandbox.
    naming.
 7. **Bounded CTE expansion.** SQLite copies a CTE's body at every reference while it prepares
    a statement, before the authorizer or the progress handler can stop it (ADR 0026). The
-   validator counts those copies from the tree, a recursive self-reference counting once, and
-   a query that needs more than `ExecutionLimits.max_cte_expansion` (default 1,000) is
-   `too_complex`. A chain where each CTE reads the previous one twice needs `2^n - 1` copies,
-   so 9 levels pass and 10 do not.
+   validator computes the same expansion from the tree:
+   - A reference resolves to the nearest `WITH` that names it, as in SQLite, so a CTE that
+     shadows an outer one of the same name is a separate body. A recursive self-reference
+     counts once.
+   - The count multiplies along a chain: a CTE's copies are one plus the copies of every
+     reference in its body. A chain where each CTE reads the previous one `k` times needs
+     `(k^n - 1) / (k - 1)` copies.
+   - Two limits apply: more than `max_cte_expansion` copies (default 1,000), or more than
+     `max_expanded_nodes` nodes once every copy is counted (default 200,000), is
+     `too_complex`. The second bounds a large body copied a few times; a 100 KB query without
+     CTEs has about 50,000 nodes.
+   - The largest accepted expansions, measured through `GuardedExecutor` with the default
+     limits on SQLite 3.49.1 (Windows) and 3.45.1 (Ubuntu 24.04): 993 copies of a small body,
+     0.10 s and 0.14 s; four copies of a 99 KB body (198,000 nodes), 0.52 s and 0.63 s. A test
+     keeps both under half of the default deadline. Before the size limit, 993 copies of a 97 KB
+     body overshot a 1 s deadline by 1.3 s and used 2 GB.
 8. **What runs is the original text.** The validator never rewrites the query. Executing
    sqlglot's regenerated SQL would remove the parser differential, but it could also change the
    meaning of a correct answer and bias the score.

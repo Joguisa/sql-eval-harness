@@ -37,6 +37,7 @@ recursive CTE with no function call, took the process to 5 GB.
 | `max_value_bytes` | 1,000,000 | `SQLITE_LIMIT_LENGTH` |
 | `max_result_bytes` | 32,000,000 | UTF-8 bytes of text, blob lengths, 8 per other value; past it, `truncated` |
 | `max_cte_expansion` | 1,000 | the validator (ADR 0024) |
+| `max_expanded_nodes` | 200,000 | the validator (ADR 0024) |
 | `max_sql_bytes` | 100,000 | the validator, and `SQLITE_LIMIT_SQL_LENGTH` |
 | `max_compound_selects` | 50 | `SQLITE_LIMIT_COMPOUND_SELECT` |
 | `max_expression_depth` | 200 | `SQLITE_LIMIT_EXPR_DEPTH` |

@@ -1,7 +1,9 @@
 """The first check on generated SQL: one read-only query, by an allowlist walk (ADR 0024)."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import NamedTuple
 
 import sqlglot
 from sqlglot import exp
@@ -107,10 +109,13 @@ def check_query(sql: str, limits: ExecutionLimits) -> QueryCheck:
     # SQLite counts an empty statement after the query, as in "SELECT 1;;", as a second one.
     if None in parsed:
         return QueryCheck(Verdict.MULTIPLE_STATEMENTS, "an empty statement follows the query")
-    return _check_tree(statements[0], limits.max_cte_expansion)
+    try:
+        return _check_tree(statements[0], limits)
+    except RecursionError:
+        return QueryCheck(Verdict.TOO_COMPLEX, "nesting too deep to check")
 
 
-def _check_tree(statement: exp.Expr, max_cte_expansion: int) -> QueryCheck:
+def _check_tree(statement: exp.Expr, limits: ExecutionLimits) -> QueryCheck:
     if not isinstance(statement, _QUERY_ROOTS):
         return QueryCheck(Verdict.NOT_A_QUERY, type(statement).__name__)
     for node in statement.walk():
@@ -118,43 +123,70 @@ def _check_tree(statement: exp.Expr, max_cte_expansion: int) -> QueryCheck:
             return QueryCheck(Verdict.DISALLOWED_CONSTRUCT, type(node).__name__)
         if isinstance(node, exp.Anonymous) and node.name.lower() not in ALLOWED_FUNCTIONS:
             return QueryCheck(Verdict.DISALLOWED_FUNCTION, node.name)
-    expansion = cte_expansion(statement, cap=max_cte_expansion)
-    if expansion > max_cte_expansion:
+    expansion = cte_expansion(statement)
+    if expansion.copies > limits.max_cte_expansion:
         return QueryCheck(
-            Verdict.TOO_COMPLEX, f"CTE references expand to over {max_cte_expansion} copies"
+            Verdict.TOO_COMPLEX, f"CTE references expand to over {limits.max_cte_expansion} copies"
+        )
+    if expansion.nodes > limits.max_expanded_nodes:
+        return QueryCheck(
+            Verdict.TOO_COMPLEX, f"the query expands to over {limits.max_expanded_nodes} nodes"
         )
     return QueryCheck(Verdict.ACCEPTED)
 
 
-def cte_expansion(statement: exp.Expr, *, cap: int) -> int:
-    """Return how many CTE bodies SQLite copies to prepare statement, stopping at cap + 1.
+class Expansion(NamedTuple):
+    """What SQLite builds to prepare a statement: CTE bodies copied, and nodes in all."""
 
-    SQLite copies a CTE's body at every reference while it prepares a statement, before any
-    callback can stop it, so a chain where each CTE reads the previous one twice grows as 2^n.
+    copies: int
+    nodes: int
+
+
+def cte_expansion(statement: exp.Expr) -> Expansion:
+    """Return how many CTE bodies SQLite copies to prepare statement, and the expanded size.
+
+    SQLite copies a CTE's body at every reference before any callback can stop it, so the cost
+    grows with copies times body size, and a chain reading each CTE twice grows as 2^n.
     """
-    bodies: dict[str, exp.Expr] = {}
-    for cte in statement.find_all(exp.CTE):
-        bodies.setdefault(cte.alias_or_name.lower(), cte.this)
-    sizes: dict[str, int] = {}
-
-    def size(name: str, active: frozenset[str]) -> int:
-        if name in active:
-            return 0
-        if name not in sizes:
-            inner = active | {name}
-            total = 1 + sum(size(ref, inner) for ref in _cte_references(bodies[name], bodies))
-            sizes[name] = min(total, cap + 1)
-        return sizes[name]
-
-    return min(sum(size(ref, frozenset()) for ref in _cte_references(statement, bodies)), cap + 1)
+    return _Expander().expand(statement, {})
 
 
-def _cte_references(node: exp.Expr, bodies: dict[str, exp.Expr]) -> list[str]:
-    return [
-        table.name.lower()
-        for table in node.walk(prune=lambda child: isinstance(child, exp.With))
-        if isinstance(table, exp.Table) and not table.db and table.name.lower() in bodies
-    ]
+class _Expander:
+    def __init__(self) -> None:
+        self._scopes: dict[int, Mapping[str, exp.CTE]] = {}
+        self._sizes: dict[int, Expansion] = {}
+        self._active: set[int] = set()
+
+    def expand(self, node: exp.Expr, scope: Mapping[str, exp.CTE]) -> Expansion:
+        # A reference resolves to the nearest WITH that names it, as in SQLite, so a CTE that
+        # shadows an outer one of the same name is a different body, not a recursive reference.
+        clause = node.args.get("with_")
+        if isinstance(clause, exp.With):
+            scope = {**scope, **{cte.alias_or_name.lower(): cte for cte in clause.expressions}}
+            for cte in clause.expressions:
+                self._scopes[id(cte)] = scope
+        copies, nodes = 0, 1
+        for child in node.iter_expressions():
+            if isinstance(child, exp.With):
+                continue
+            if isinstance(child, exp.Table) and not child.db and child.name.lower() in scope:
+                body = self._body(scope[child.name.lower()])
+                copies, nodes = copies + body.copies, nodes + body.nodes
+            inner = self.expand(child, scope)
+            copies, nodes = copies + inner.copies, nodes + inner.nodes
+        return Expansion(copies, nodes)
+
+    def _body(self, cte: exp.CTE) -> Expansion:
+        key = id(cte)
+        # A recursive CTE reads its own rows step by step; SQLite does not copy it into itself.
+        if key in self._active:
+            return Expansion(0, 0)
+        if key not in self._sizes:
+            self._active.add(key)
+            inner = self.expand(cte.this, self._scopes[key])
+            self._active.discard(key)
+            self._sizes[key] = Expansion(inner.copies + 1, inner.nodes)
+        return self._sizes[key]
 
 
 def _is_separator(node: exp.Expr) -> bool:
