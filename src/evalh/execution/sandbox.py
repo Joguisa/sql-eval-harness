@@ -165,6 +165,10 @@ class SqliteSandbox:
             result = self._fetch(cursor, columns)
         except (sqlite3.Error, sqlite3.Warning) as error:
             return self._failure(error, guard, self._clock() - started)
+        except MemoryError:
+            # sqlite3 raises MemoryError when SQLite cannot allocate, as at the heap cap.
+            elapsed = self._clock() - started
+            return Execution(ExecutionStatus.ERROR, detail="out of memory", elapsed_s=elapsed)
         finally:
             connection.close()
         return Execution(ExecutionStatus.OK, result, elapsed_s=self._clock() - started)
@@ -237,6 +241,28 @@ class SqliteSandbox:
         else:
             status, detail = ExecutionStatus.ERROR, str(error)
         return Execution(status, detail=detail, elapsed_s=elapsed_s)
+
+
+def cap_sqlite_heap(max_bytes: int) -> None:
+    """Cap the heap of every SQLite connection in this process; call once, at scoring start.
+
+    The cap is process-wide and can only be lowered (ADR 0026), so a different second value, or
+    a SQLite build that does not enforce it, raises SandboxError.
+    """
+    connection = sqlite3.connect(":memory:")
+    try:
+        (current,) = connection.execute("PRAGMA hard_heap_limit").fetchone()
+        if current not in (0, max_bytes):
+            raise SandboxError(f"the SQLite heap is already capped at {current} bytes")
+        connection.execute(f"PRAGMA hard_heap_limit = {int(max_bytes)}").fetchone()
+        # SQLite ignores the cap when memory accounting is compiled out; prove it is enforced.
+        try:
+            connection.execute("SELECT length(randomblob(?))", (max_bytes + 1,)).fetchone()
+        except MemoryError:
+            return
+        raise SandboxError("this SQLite build does not enforce a heap limit")
+    finally:
+        connection.close()
 
 
 def _module_names(connection: sqlite3.Connection) -> frozenset[str]:

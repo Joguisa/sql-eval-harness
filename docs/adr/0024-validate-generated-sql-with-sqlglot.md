@@ -33,7 +33,7 @@ lets the text reach the sandbox.
 
 1. **Text and size first.** Text that cannot be encoded as UTF-8 (a lone surrogate, which
    decoded JSON can carry) is `invalid_text`. Text longer than `ExecutionLimits.max_sql_bytes`
-   (UTF-8, default 100,000) is `too_long`, before parsing, so that the parser never sees
+   (UTF-8, default 16,384) is `too_long`, before parsing, so that the parser never sees
    unbounded input.
 2. **Parse.** `sqlglot.parse(sql, read="sqlite")`. A parse or tokenizer error is
    `syntax_error`, and that is what `valid_syntax` reports. Deep nesting exhausts Python's
@@ -70,14 +70,24 @@ lets the text reach the sandbox.
      reference in its body. A chain where each CTE reads the previous one `k` times needs
      `(k^n - 1) / (k - 1)` copies.
    - Two limits apply: more than `max_cte_expansion` copies (default 1,000), or more than
-     `max_expanded_nodes` nodes once every copy is counted (default 200,000), is
-     `too_complex`. The second bounds a large body copied a few times; a 100 KB query without
-     CTEs has about 50,000 nodes.
-   - The largest accepted expansions, measured through `GuardedExecutor` with the default
-     limits on SQLite 3.49.1 (Windows) and 3.45.1 (Ubuntu 24.04): 993 copies of a small body,
-     0.10 s and 0.14 s; four copies of a 99 KB body (198,000 nodes), 0.52 s and 0.63 s. A test
-     keeps both under half of the default deadline. Before the size limit, 993 copies of a 97 KB
-     body overshot a 1 s deadline by 1.3 s and used 2 GB.
+     `max_expanded_nodes` nodes once every copy is counted (default 10,000), is
+     `too_complex`. The node count weights copies by the size of what is copied; a 16 KiB
+     query without CTEs has at most about 8,100 nodes.
+   - Re-measured with these limits: the 2 KB query that copied a body with 20 `IN` lists 993
+     times (3.7 GB before) is `too_complex` at 150,000 nodes, and the 78 KB query without CTEs
+     (439 MB before) is `too_long`.
+   - The largest accepted cases, run through `GuardedExecutor` with the default limits, on
+     SQLite 3.49.1 (Windows) and 3.45.1 (Ubuntu 24.04):
+
+     | Case | Time | Memory growth |
+     |---|---|---|
+     | 871 copies of a trivial body | 0.02 s, 0.05 s | 4 MiB, under 1 MiB |
+     | 13 copies of a body with 115 `IN` lists | 0.08 s, 0.20 s | 194 MiB, 148 MiB |
+     | 8,100 literals, no CTE | under 0.01 s | 5 MiB, under 1 MiB |
+
+     A test runs them under the default heap cap and keeps each under half of the default
+     deadline. The validator cannot bound memory exactly, since the cost of an `IN` list does
+     not follow its node count; the heap cap of ADR 0026 is the hard bound.
 8. **What runs is the original text.** The validator never rewrites the query. Executing
    sqlglot's regenerated SQL would remove the parser differential, but it could also change the
    meaning of a correct answer and bias the score.

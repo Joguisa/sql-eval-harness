@@ -12,6 +12,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -275,27 +276,138 @@ def in_list(values: int) -> str:
     return "SELECT x FROM (SELECT 1 AS x) WHERE x IN (" + ",".join(["0"] * values) + ")"
 
 
+def in_lists(count: int) -> str:
+    """A body with count three-value IN lists, each of which SQLite builds an index for."""
+    return "SELECT x FROM (SELECT 1 AS x) WHERE " + " AND ".join(
+        f"x IN (0, 1, {i})" for i in range(count)
+    )
+
+
 # The largest expansions the default limits accept, by copies and by size (ADR 0024).
 LARGEST_ACCEPTED = {
-    "993-copies": fan_out(in_list(90)),
-    "4-copies-of-99-kb": (
-        f"WITH c0 AS NOT MATERIALIZED ({in_list(49_400)}) "
-        + " UNION ALL ".join(["SELECT count(*) FROM c0"] * 4)
-    ),
+    "871-copies": fan_out("SELECT 1 AS x", fan=29),
+    "13-copies-of-115-in-lists": fan_out(in_lists(115), fan=3),
+    "8100-literals-without-ctes": in_list(8_100),
 }
+HEAP_PROBE = r"""
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from evalh.execution.executor import GuardedExecutor
+from evalh.execution.policy import ExecutionLimits
+from evalh.execution.sandbox import SandboxError, SqliteSandbox, cap_sqlite_heap
+
+job = json.load(sys.stdin)
+cap = job["cap"]
+cap_sqlite_heap(cap)
+report = {}
+if job["check_cap"]:
+    other = sqlite3.connect(":memory:")
+    report["seen"] = other.execute("PRAGMA hard_heap_limit").fetchone()[0]
+    report["after_raise"] = other.execute(f"PRAGMA hard_heap_limit = {cap * 4}").fetchone()[0]
+    cap_sqlite_heap(cap)
+    try:
+        cap_sqlite_heap(cap // 2)
+        report["second_value"] = "accepted"
+    except SandboxError as error:
+        report["second_value"] = str(error)
+limits = ExecutionLimits()
+executor = GuardedExecutor(SqliteSandbox(Path(job["database"]), limits), limits)
+report["executions"] = [
+    [execution.status.value, execution.detail, execution.elapsed_s]
+    for execution in map(executor.execute, job["queries"])
+]
+print(json.dumps(report))
+"""
+
+
+def run_under_heap_cap(
+    world: World, cap: int, queries: list[str], *, check_cap: bool = False
+) -> dict[str, Any]:
+    """Run queries in a child process, since the heap cap holds for the whole process."""
+    job = {
+        "database": str(world.run_dir / world.source.name),
+        "cap": cap,
+        "queries": queries,
+        "check_cap": check_cap,
+    }
+    completed = subprocess.run(
+        [sys.executable, "-c", HEAP_PROBE],
+        input=json.dumps(job),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    report: dict[str, Any] = json.loads(completed.stdout)
+    return report
+
+
+DEFAULT_HEAP_CAP = ExecutionLimits().max_heap_bytes
+# About 90 MB for SQLite: 900 IN lists, each with its own index, in a query the validator accepts.
+MANY_IN_LISTS = " UNION ALL ".join(
+    ["SELECT " + ", ".join(f"x IN (0, 1, {i})" for i in range(100)) + " FROM (SELECT 1 AS x)"] * 9
+)
+
+
+def test_the_heap_cap_holds_for_the_process_and_can_only_be_lowered(world: World) -> None:
+    cap = 64 * 2**20
+    report = run_under_heap_cap(
+        world, cap, [MANY_IN_LISTS, "SELECT count(*) FROM Track"], check_cap=True
+    )
+    assert report["seen"] == cap
+    assert report["after_raise"] == cap
+    assert report["second_value"] == f"the SQLite heap is already capped at {cap} bytes"
+    (heavy_status, heavy_detail, _), (light_status, _, _) = report["executions"]
+    assert (heavy_status, heavy_detail) == ("error", "out of memory")
+    assert light_status == "ok"
+
+
+# What reference answers look like: joins, grouping, windows, CTEs, subqueries, set operations.
+REFERENCE_STYLE = [
+    "SELECT Name FROM Artist ORDER BY Name LIMIT 10",
+    "SELECT a.Name, count(*) AS albums FROM Artist a JOIN Album al ON al.ArtistId = a.ArtistId "
+    "GROUP BY a.ArtistId ORDER BY albums DESC, a.Name LIMIT 5",
+    "SELECT al.Title, sum(t.Milliseconds) / 60000.0 AS minutes FROM Album al "
+    "JOIN Track t ON t.AlbumId = al.AlbumId GROUP BY al.AlbumId HAVING count(*) > 10 "
+    "ORDER BY minutes DESC",
+    "SELECT Name FROM Track WHERE Composer IS NULL "
+    "AND UnitPrice > (SELECT avg(UnitPrice) FROM Track) ORDER BY TrackId",
+    "SELECT TrackId, AlbumId, rank() OVER (PARTITION BY AlbumId ORDER BY Milliseconds DESC) AS r "
+    "FROM Track",
+    "WITH per_album AS (SELECT AlbumId, count(*) AS n FROM Track GROUP BY AlbumId) "
+    "SELECT p.AlbumId, p.n FROM per_album p WHERE p.n = (SELECT max(n) FROM per_album)",
+    "SELECT DISTINCT ar.Name FROM Artist ar WHERE ar.ArtistId IN (SELECT ArtistId FROM Album "
+    "WHERE AlbumId IN (SELECT AlbumId FROM Track WHERE UnitPrice > 1))",
+    "SELECT al.Title FROM Album al WHERE NOT EXISTS "
+    "(SELECT 1 FROM Track t WHERE t.AlbumId = al.AlbumId)",
+    "SELECT Name FROM Artist WHERE Name LIKE '%1%' UNION "
+    "SELECT Title FROM Album WHERE Title LIKE '%2%' ORDER BY 1",
+    "SELECT CASE WHEN Milliseconds > 300000 THEN 'long' ELSE 'short' END AS kind, count(*) "
+    "FROM Track GROUP BY kind",
+    "SELECT ar.Name, count(al.AlbumId) FROM Artist ar LEFT JOIN Album al USING (ArtistId) "
+    "GROUP BY ar.ArtistId ORDER BY 2 DESC LIMIT 3",
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12) SELECT i FROM n",
+    "SELECT * FROM Track",
+]
+
+
+def test_reference_style_queries_stay_far_below_the_heap_cap(world: World) -> None:
+    report = run_under_heap_cap(world, DEFAULT_HEAP_CAP // 16, REFERENCE_STYLE)
+    assert [status for status, _, _ in report["executions"]] == ["ok"] * len(REFERENCE_STYLE)
+
+
 # SQLite prepares a statement without checking the deadline; half of the default deadline.
 PREPARE_BOUND_S = 2.5
 
 
-@pytest.mark.parametrize("sql", LARGEST_ACCEPTED.values(), ids=LARGEST_ACCEPTED.keys())
-def test_the_largest_accepted_expansions_finish_well_within_the_deadline(
-    world: World, sql: str
-) -> None:
-    limits = ExecutionLimits()
-    sandbox = SqliteSandbox(world.run_dir / world.source.name, limits)
-    execution = GuardedExecutor(sandbox, limits).execute(sql)
-    assert execution.status is OK, execution.detail
-    assert execution.elapsed_s < PREPARE_BOUND_S
+def test_the_largest_accepted_expansions_fit_the_heap_cap_and_the_deadline(world: World) -> None:
+    report = run_under_heap_cap(world, DEFAULT_HEAP_CAP, list(LARGEST_ACCEPTED.values()))
+    for name, (status, detail, elapsed) in zip(LARGEST_ACCEPTED, report["executions"], strict=True):
+        assert status == "ok", (name, detail)
+        assert elapsed < PREPARE_BOUND_S, name
 
 
 @pytest.mark.parametrize(

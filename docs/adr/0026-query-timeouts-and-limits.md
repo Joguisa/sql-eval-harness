@@ -37,12 +37,16 @@ recursive CTE with no function call, took the process to 5 GB.
 | `max_value_bytes` | 1,000,000 | `SQLITE_LIMIT_LENGTH` |
 | `max_result_bytes` | 32,000,000 | UTF-8 bytes of text, blob lengths, 8 per other value; past it, `truncated` |
 | `max_cte_expansion` | 1,000 | the validator (ADR 0024) |
-| `max_expanded_nodes` | 200,000 | the validator (ADR 0024) |
-| `max_sql_bytes` | 100,000 | the validator, and `SQLITE_LIMIT_SQL_LENGTH` |
+| `max_expanded_nodes` | 10,000 | the validator (ADR 0024) |
+| `max_sql_bytes` | 16,384 | the validator, and `SQLITE_LIMIT_SQL_LENGTH` |
+| `max_heap_bytes` | 512 MiB | `cap_sqlite_heap`, once per process (point 7) |
 | `max_compound_selects` | 50 | `SQLITE_LIMIT_COMPOUND_SELECT` |
 | `max_expression_depth` | 200 | `SQLITE_LIMIT_EXPR_DEPTH` |
 | `max_like_pattern_bytes` | 1,000 | `SQLITE_LIMIT_LIKE_PATTERN_LENGTH` |
 | `max_columns` | 100 | `SQLITE_LIMIT_COLUMN` |
+
+`max_sql_bytes` was 100,000 until a 78 KB query without CTEs used 439 MB (point 7); 16 KiB is far
+above any reference query and keeps the worst query the validator accepts near 200 MB.
 
 The expression depth counts chained operators too: at 100, a filter of 101 terms joined by
 `AND` already fails, so the default leaves room for long but legitimate filters.
@@ -69,10 +73,28 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
    - `rejected`, when the authorizer denied an action;
    - `timeout`, when the deadline interrupted the statement;
    - `error`, for any other SQLite error, with SQLite's message (a limit, an unknown column),
-     for text that is not valid UTF-8, and when the copy cannot be opened.
+     for text that is not valid UTF-8, when the copy cannot be opened, and "out of memory"
+     when the query reaches the heap cap (point 7).
 6. **Synchronous calls.** A query blocks the calling thread for at most the deadline. The
    runner (M2, ADR 0030) calls it through `asyncio.to_thread`; each call opens its own
    connection, so concurrent queries share nothing.
+7. **A process-wide heap cap.** SQLite's memory is not bounded by any rule the validator can
+   check: it spends about 100 to 175 KB per `IN (...)` list, per copy of a CTE body. Before the
+   limits above, a 2 KB accepted query used 3.7 GB and a 78 KB one without CTEs used 439 MB.
+   `cap_sqlite_heap(max_bytes)` sets `PRAGMA hard_heap_limit`:
+   - The SQLite documentation states that the cap applies to "all database connections within
+     a single process" and that the pragma "can only lower the heap limit, never raise it"; a
+     test confirms both on 3.45.1 and 3.49.1.
+   - It is called once, at scoring start, with one value; a second call with another value
+     raises `SandboxError`. Tests that set it run in a child process, so that it never holds
+     for the rest of the suite.
+   - SQLite ignores the cap when memory accounting is compiled out, so the call proves it is
+     enforced by allocating one blob just past it, and raises `SandboxError` otherwise.
+   - A query that reaches the cap fails with `MemoryError` within a fraction of a second; the
+     sandbox records it as an `error` outcome, "out of memory", and connections stay usable.
+   - The validator stays the first bound: under its limits the worst query measured uses 194
+     MiB (3.49.1) and 148 MiB (3.45.1), and reference-style queries all run under a sixteenth
+     of the default cap.
 
 ## Alternatives
 
@@ -80,9 +102,15 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
   and a race with the connection closing.
 - **`temp_store=MEMORY`**: no disk use, but the table above shows unbounded memory and a deadline
   overshoot.
-- **A process-wide heap limit (`sqlite3_hard_heap_limit64`)**: would bound memory, but it applies
-  to every SQLite connection in the process, the run store included, so a hostile query could
-  make a trial write fail.
+- **No heap limit, as first decided**: it was rejected because the cap applies to every SQLite
+  connection in the process, the run store included, so a hostile query could make a trial
+  write fail. The measurements in point 7 reversed that: without a cap, one accepted query
+  could take gigabytes. The shared cap is handled in PR 5 (issue #16).
+- **A worker subprocess per query, with an OS memory limit** (`setrlimit` on Linux, a job
+  object on Windows): the long-term answer. It isolates memory per query and also bounds
+  preparation time, which a thread cannot abort, since the parent can kill the worker. It costs
+  more code, differs per platform, and needs a process per query or a pool; the decision is
+  open in issue #16 for PR 5 or M3.
 - **A limit on virtual machine instructions instead of time**: deterministic across machines,
   but the same count means very different times for a sort and a scan, and the specification
   asks for a time limit.
@@ -113,6 +141,10 @@ The expression depth counts chained operators too: at 100, a filter of 101 terms
   and from then on they are covered by the configuration hash of the run.
 
 ### Decided for later pull requests
+
+- Scoring (PR 5 of M2) calls `cap_sqlite_heap(limits.max_heap_bytes)` once at start, before any
+  sandbox runs, and retries run store writes that fail with `MemoryError`, so that a query at
+  the cap never loses a trial or its response (issue #16).
 
 - Scoring (PR 5 of M2) bounds how many queries run at once. With `temp_store=FILE` each query
   cut by the deadline can write hundreds of megabytes of temporary files, so the bound, a

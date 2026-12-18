@@ -211,12 +211,11 @@ def test_cte_expansion_beyond_the_limits_is_too_complex() -> None:
 
 
 def test_a_large_body_copied_a_few_times_is_too_complex() -> None:
-    body = "SELECT x FROM (SELECT 1 AS x) WHERE x IN (" + ",".join(["0"] * 45_000) + ")"
-    assert check_query(f"WITH a AS ({body}) SELECT * FROM a", LIMITS).accepted
-    five = ", ".join(f"a AS a{i}" for i in range(5))
-    check = check_query(f"WITH a AS ({body}) SELECT * FROM {five}", LIMITS)
+    body = "SELECT x FROM (SELECT 1 AS x) WHERE x IN (" + ",".join(["0"] * 4_000) + ")"
+    assert check_query(f"WITH a AS ({body}) SELECT * FROM a, a AS b", LIMITS).accepted
+    check = check_query(f"WITH a AS ({body}) SELECT * FROM a, a AS b, a AS c", LIMITS)
     assert check.verdict is Verdict.TOO_COMPLEX
-    assert "nodes" in check.detail
+    assert check.detail == f"the query expands to over {LIMITS.max_expanded_nodes} nodes"
 
 
 def test_declared_cte_names_cover_every_scope_and_fail_closed() -> None:
