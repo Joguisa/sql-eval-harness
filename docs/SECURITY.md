@@ -18,7 +18,10 @@ Active:
   request does not help (ADR 0006). The `check` job runs `uv run just check` (ADR 0005). The
   `gitleaks` job scans every commit of every branch with a configuration the pull request
   cannot change. Dependabot pull requests skip only the branch name and description checks,
-  keyed on the pull request author `dependabot[bot]` (ADR 0006).
+  keyed on the pull request author `dependabot[bot]` (ADR 0006). The commit message check also
+  skips the body line width for commits whose author address is the Dependabot noreply address.
+  That address is forgeable; the rule is cosmetic, and squash merge discards those commits, so
+  the risk is accepted (ADR 0032).
 
 Applied by the owner with `uv run just setup-repo` (ADR 0007), after a `--dry-run`, and active
 since 2026-12-10:
