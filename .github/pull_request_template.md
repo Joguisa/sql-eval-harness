@@ -26,7 +26,7 @@ suite pass. Write "None." when no existing test changed.
 
 <!--
 The proposed commit body for the squash merge: at most 5 lines, ASCII, at most 100 characters
-per line, explaining why. The pull request title becomes the commit header.
+per line, explaining why. The pull request title becomes the commit header with ` (#N)` added.
 -->
 
 ## Critical areas touched

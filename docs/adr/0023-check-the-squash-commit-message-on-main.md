@@ -26,12 +26,14 @@ the system Python, as `pr-gates` does. It reports after the merge; it cannot pre
 - It is its own workflow because `ci.yml` cancels runs in progress on the same ref, and two
   merges close together would leave the first commit unchecked.
 - It checks only the pushed commits, so the five existing violations are not reported again.
-- Dependabot pull requests get no exemption: their squash body is blank by default, and their
-  titles already pass the pull request title gate.
+- The workflow adds no exemption for Dependabot: the squash body is blank by default, and the
+  title has to pass the pull request title gate. The checker itself skips the body line width,
+  and only that, for commits authored by Dependabot, squash commits included (ADR 0032).
 
-The squash title gains a ` (#N)` suffix that GitHub appends and the checker counts, while the
-pull request title gate checks the title without it. A title must therefore be at most 72 minus
-the length of the suffix, 66 characters while pull request numbers have two digits.
+The squash title gains a ` (#N)` suffix that GitHub appends and the checker counts. The number
+is not known when the title is written, so the pull request title gate reserves room for a
+four-digit number, the 8 characters of ` (#9999)`, and limits a title to 64 characters
+(ADR 0031).
 
 ## Alternatives
 
@@ -42,9 +44,10 @@ the length of the suffix, 66 characters while pull request numbers have two digi
   the owner keeps the freedom to write a different one.
 - **A merge queue**: it would check the squash commit before it lands, but it adds a required
   workflow event and a queue for a repository with one owner.
-- **Strip the suffix in the checker**: it changes a guarded checker and its tests; tracked in
-  [issue #13](https://github.com/Joguisa/sql-eval-harness/issues/13) instead of being part of
-  this change.
+- **Strip the suffix in the checker**: it changes a guarded checker and its tests, so it was
+  left out of this change and tracked in
+  [issue #13](https://github.com/Joguisa/sql-eval-harness/issues/13). ADR 0031 resolves the issue
+  with a title limit instead.
 
 ## Consequences
 

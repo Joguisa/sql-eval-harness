@@ -11,10 +11,17 @@ from pathlib import Path
 ALLOWED_TYPES = ("feat", "fix", "refactor", "test", "docs", "chore", "ci", "build", "perf")
 MAX_HEADER_LENGTH = 72
 MAX_BODY_LINE_LENGTH = 100
+# The squash merge appends " (#N)" to the pull request title and the title cannot know N when it is
+# written, so it reserves room for a four-digit number. The title is the squash header (ADR 0031).
+SQUASH_SUFFIX_RESERVE = len(" (#9999)")
+MAX_TITLE_LENGTH = MAX_HEADER_LENGTH - SQUASH_SUFFIX_RESERVE
 
 HEADER_PATTERN = re.compile(
     r"^(?P<type>[a-z]+)(?:\((?P<scope>[a-z0-9][a-z0-9._/-]*)\))?(?P<breaking>!)?: (?P<desc>.+)$"
 )
+# The bot's commits are exempt from the body width rule only. The address is the author's, which any
+# committer can set, so the rule must stay cosmetic (ADR 0032).
+DEPENDABOT_AUTHOR = re.compile(r"^[0-9]+\+dependabot\[bot\]@users\.noreply\.github\.com$")
 SCISSORS_LINE = "# ------------------------ >8 ------------------------"
 
 ATTRIBUTION_PATTERNS = (
@@ -73,6 +80,17 @@ def validate_header(header: str) -> list[str]:
     return errors
 
 
+def validate_title(title: str) -> list[str]:
+    """Return the violations of a pull request title, which must leave room for ' (#N)'."""
+    errors = validate_header(title)
+    if MAX_TITLE_LENGTH < len(title) <= MAX_HEADER_LENGTH:
+        errors.append(
+            f"title is {len(title)} characters; the maximum is {MAX_TITLE_LENGTH} so that the "
+            f"squash suffix ' (#N)' keeps the commit header within {MAX_HEADER_LENGTH}"
+        )
+    return errors
+
+
 def validate_hook_message(message: str) -> list[str]:
     """Return the violations of a message as the commit-msg hook receives it.
 
@@ -83,8 +101,16 @@ def validate_hook_message(message: str) -> list[str]:
     return validate_message(strip_git_comments(message))
 
 
-def validate_message(message: str) -> list[str]:
-    """Return the violations of a commit message exactly as it is stored."""
+def is_dependabot_author(email: str) -> bool:
+    """Tell whether a commit author address is the Dependabot noreply address."""
+    return DEPENDABOT_AUTHOR.fullmatch(email) is not None
+
+
+def validate_message(message: str, *, check_body_width: bool = True) -> list[str]:
+    """Return the violations of a commit message exactly as it is stored.
+
+    check_body_width=False skips only the body line width rule; every other rule still applies.
+    """
     cleaned = message.strip("\n")
     if not cleaned.strip():
         return ["commit message is empty"]
@@ -95,7 +121,7 @@ def validate_message(message: str) -> list[str]:
         errors.append("the header must be followed by a blank line")
     for number, line in enumerate(body_lines, start=2):
         errors.extend(f"line {number}: {error}" for error in _non_ascii_errors(line))
-        if len(line) > MAX_BODY_LINE_LENGTH:
+        if check_body_width and len(line) > MAX_BODY_LINE_LENGTH:
             errors.append(
                 f"line {number} is {len(line)} characters; the maximum is {MAX_BODY_LINE_LENGTH}"
             )
@@ -140,7 +166,7 @@ def _read_message_file(path: Path) -> str:
         raise ValueError(f"{path} is not valid UTF-8 at byte {error.start}") from error
 
 
-def _commits_in_range(revision_range: str) -> list[tuple[str, str]]:
+def _commits_in_range(revision_range: str) -> list[tuple[str, str, str]]:
     base = revision_range.split("..", maxsplit=1)[0]
     if base:
         probe = subprocess.run(
@@ -151,14 +177,14 @@ def _commits_in_range(revision_range: str) -> list[tuple[str, str]]:
         if probe.returncode != 0:
             raise ValueError(f"base ref '{base}' does not exist; fetch it or pass another range")
     result = subprocess.run(
-        ["git", "log", "--no-merges", "--format=%H%x00%B%x00", revision_range],
+        ["git", "log", "--no-merges", "--format=%H%x00%ae%x00%B%x00", revision_range],
         capture_output=True,
         check=True,
     )
     fields = result.stdout.decode("utf-8", errors="replace").split("\x00")
     return [
-        (fields[index].strip(), fields[index + 1])
-        for index in range(0, len(fields) - 1, 2)
+        (fields[index].strip(), fields[index + 1].strip(), fields[index + 2])
+        for index in range(0, len(fields) - 2, 3)
         if fields[index].strip()
     ]
 
@@ -179,14 +205,16 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.title is not None:
-            errors = validate_header(args.title)
+            errors = validate_title(args.title)
             _report("title", errors)
             failed = bool(errors)
         elif args.revision_range is not None:
             failed = False
             commits = _commits_in_range(args.revision_range)
-            for sha, message in commits:
-                errors = validate_message(message)
+            for sha, author_email, message in commits:
+                errors = validate_message(
+                    message, check_body_width=not is_dependabot_author(author_email)
+                )
                 _report(sha[:12], errors)
                 failed = failed or bool(errors)
             print(f"checked {len(commits)} commit(s) in {args.revision_range}")

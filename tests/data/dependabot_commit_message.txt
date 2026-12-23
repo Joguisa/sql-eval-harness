@@ -1,0 +1,29 @@
+build(deps-dev): bump the dev-tools group with 2 updates
+
+Bumps the dev-tools group with 2 updates: [hypothesis](https://github.com/HypothesisWorks/hypothesis) and [ruff](https://github.com/astral-sh/ruff).
+
+
+Updates `hypothesis` from 6.170.35 to 6.173.3
+- [Release notes](https://github.com/HypothesisWorks/hypothesis/releases)
+- [Commits](https://github.com/HypothesisWorks/hypothesis/compare/v6.170.35...v6.173.3)
+
+Updates `ruff` from 0.17.6 to 0.17.7
+- [Release notes](https://github.com/astral-sh/ruff/releases)
+- [Changelog](https://github.com/astral-sh/ruff/blob/main/CHANGELOG.md)
+- [Commits](https://github.com/astral-sh/ruff/compare/0.17.6...0.17.7)
+
+---
+updated-dependencies:
+- dependency-name: hypothesis
+  dependency-version: 6.173.3
+  dependency-type: direct:development
+  update-type: version-update:semver-minor
+  dependency-group: dev-tools
+- dependency-name: ruff
+  dependency-version: 0.17.7
+  dependency-type: direct:development
+  update-type: version-update:semver-patch
+  dependency-group: dev-tools
+...
+
+Signed-off-by: dependabot[bot] <support@github.com>

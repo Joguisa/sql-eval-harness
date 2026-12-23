@@ -43,7 +43,9 @@ to a personal account.
    only the Dependabot app can be. It never uses `github.actor`, which is the account that
    triggered the run, so a person re-running a job does not change the outcome. The title
    (`build(deps):` and `ci(deps):` prefixes in `.github/dependabot.yml`), commit messages,
-   emoji, test changes, `just check`, and gitleaks still apply. `tests/test_workflows.py` pins
+   emoji, test changes, `just check`, and gitleaks still apply. The one exception inside commit
+   messages is the body line width, which the checker skips for commits authored by the
+   Dependabot address (ADR 0032). `tests/test_workflows.py` pins
    the condition, the two exempt steps, and the absence of `github.actor`.
 
 ## Alternatives

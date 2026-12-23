@@ -19,7 +19,7 @@ HOOKS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOOKS_DIR.parents[1] / "scripts"))
 
 from check_branch_name import DEFAULT_BRANCH, validate_branch_name  # noqa: E402
-from check_commit_msg import validate_header, validate_message  # noqa: E402
+from check_commit_msg import validate_message, validate_title  # noqa: E402
 from check_no_emoji import load_excludes, scan  # noqa: E402
 from check_pr_body import validate_pr_body  # noqa: E402
 from check_test_changes import (  # noqa: E402
@@ -386,7 +386,7 @@ def _check_pr_create(args: list[Word], stdin: Word | None, state: _State) -> Non
     if title is None or not title.literal:
         state.block(label, ["pass a literal --title that follows the commit conventions"])
     else:
-        state.block(label, (f"title: {error}" for error in validate_header(title.text)))
+        state.block(label, (f"title: {error}" for error in validate_title(title.text)))
     body, problems = _pr_body(options, state.cwd, stdin)
     state.block(label, problems)
     if body is not None:
