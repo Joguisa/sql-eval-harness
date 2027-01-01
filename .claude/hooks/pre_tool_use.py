@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -43,6 +44,7 @@ from shell_commands import (  # noqa: E402
     SimpleCommand,
     Word,
     iter_commands,
+    native_path,
     reads_script_from_stdin,
 )
 
@@ -51,6 +53,11 @@ DIALECTS: dict[str, Dialect] = {"Bash": "bash", "PowerShell": "powershell"}
 MENTIONS_GUARDED_TOOL = re.compile(r"(?i)(?<![\w.-])(git|gh)(\.exe)?(?![\w.-])")
 CD_COMMANDS = frozenset({"cd", "pushd", "chdir", "set-location", "sl", "push-location"})
 MAX_LISTED_FINDINGS = 10
+# A constant rather than an inline test so that Linux CI can exercise the Windows path rules.
+WINDOWS = os.name == "nt"
+UNKNOWN_DIRECTORY = (
+    "the working directory cannot be determined; use a literal path such as C:/repo, or "
+)
 NO_MESSAGE = (
     "no message given; git would open an editor the hook cannot read. "
     "Write the message to a file and use -F <file>"
@@ -89,6 +96,7 @@ OWNER_ONLY_GH = {
 @dataclass
 class _State:
     cwd: Path | None
+    computed: bool = False
     branch: str | None = None
     reasons: list[str] = field(default_factory=list)
 
@@ -109,7 +117,7 @@ def evaluate(command: str, dialect: Dialect, cwd: Path) -> list[str]:
             continue
         name = simple.name
         if name in CD_COMMANDS:
-            state.cwd = _change_directory(state.cwd, simple.args)
+            state.cwd = _change_directory(state, simple.args, simple.dialect)
         elif name == "git":
             _check_git(simple, state)
         elif name == "gh":
@@ -126,11 +134,33 @@ def evaluate(command: str, dialect: Dialect, cwd: Path) -> list[str]:
     return state.reasons
 
 
-def _change_directory(cwd: Path | None, args: list[Word]) -> Path | None:
-    targets = [arg for arg in args if not arg.text.startswith("-")]
-    if cwd is None or len(targets) != 1 or not targets[0].literal:
+def _resolve_path(
+    base: Path | None, text: str, dialect: Dialect, *, recover: bool = True
+) -> Path | None:
+    native = native_path(text, dialect, windows=WINDOWS)
+    if native is None or native.startswith("~"):
         return None
-    return cwd / targets[0].text
+    if base is not None:
+        return base / native
+    # An absolute path names the directory by itself, but not after a directory the shell computed:
+    # in 'cd "$X" || cd /repo' the next command may still run in "$X".
+    target = Path(native)
+    return target if recover and target.is_absolute() else None
+
+
+def _change_directory(state: _State, args: list[Word], dialect: Dialect) -> Path | None:
+    targets = [arg for arg in args if not arg.text.startswith("-")]
+    if len(targets) != 1 or not targets[0].literal:
+        state.computed = True
+        return None
+    return _resolve_path(state.cwd, targets[0].text, dialect, recover=not state.computed)
+
+
+def _no_repository(cwd: Path) -> str:
+    return (
+        f"no git repository found at '{cwd}', so the repository checks cannot run; use an "
+        "existing repository path, and run mkdir or git init in an earlier call"
+    )
 
 
 def _git_output(cwd: Path, *args: str) -> str | None:
@@ -147,12 +177,14 @@ def _check_git(simple: SimpleCommand, state: _State) -> None:
         if call.opaque:
             state.block(label, ["the git subcommand is computed; the hook cannot inspect it"])
         return
-    cwd = _git_directory(call, state)
+    cwd = _git_directory(call, state, simple.dialect)
     state.block(label, _hook_bypass_problems(call, simple.env))
     subcommand = call.subcommand.text
     args = call.args
-    if cwd is not None and subcommand not in _KNOWN_SUBCOMMANDS:
-        alias = _git_output(cwd, "config", "--get", f"alias.{subcommand}")
+    if subcommand not in _KNOWN_SUBCOMMANDS:
+        # Global aliases and those of this project apply even when the directory does not resolve.
+        lookup = cwd if cwd is not None and cwd.is_dir() else HOOKS_DIR
+        alias = _git_output(lookup, "config", "--get", f"alias.{subcommand}")
         if alias:
             if alias.startswith("!"):
                 state.block(label, [f"alias '{subcommand}' runs a shell command"])
@@ -160,7 +192,7 @@ def _check_git(simple: SimpleCommand, state: _State) -> None:
             expanded = [Word(part) for part in alias.split()]
             subcommand, args = expanded[0].text, expanded[1:] + args
     if subcommand == "commit":
-        _check_commit(args, cwd, simple.stdin, state)
+        _check_commit(args, cwd, simple, state)
     elif subcommand == "push":
         _check_push(args, cwd, state)
     elif subcommand == "tag" and args and args[0].text not in ("-l", "--list"):
@@ -197,12 +229,12 @@ _KNOWN_SUBCOMMANDS = frozenset(
 )  # fmt: skip
 
 
-def _git_directory(call: GitCall, state: _State) -> Path | None:
+def _git_directory(call: GitCall, state: _State, dialect: Dialect) -> Path | None:
     cwd = state.cwd
     for directory in call.directories:
-        if cwd is None or not directory.literal:
+        if not directory.literal:
             return None
-        cwd = cwd / directory.text
+        cwd = _resolve_path(cwd, directory.text, dialect, recover=not state.computed)
     return cwd
 
 
@@ -225,7 +257,7 @@ def _current_branch(cwd: Path | None, state: _State) -> str | None:
     return _git_output(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
 
 
-def _check_commit(args: list[Word], cwd: Path | None, stdin: Word | None, state: _State) -> None:
+def _check_commit(args: list[Word], cwd: Path | None, simple: SimpleCommand, state: _State) -> None:
     label = "git commit"
     options = parse_options(args, COMMIT_SPEC)
     if options.opaque:
@@ -233,13 +265,16 @@ def _check_commit(args: list[Word], cwd: Path | None, stdin: Word | None, state:
     if "no-verify" in options.flags:
         state.block(label, ["--no-verify and -n skip the git hooks and are not allowed"])
     if cwd is None:
-        state.block(label, ["the working directory cannot be determined; run git commit alone"])
+        state.block(label, [f"{UNKNOWN_DIRECTORY}run git commit alone"])
         return
     root = _git_output(cwd, "rev-parse", "--show-toplevel")
-    branch = _current_branch(cwd, state)
-    if root is not None and branch is not None:
-        state.block(label, validate_branch_name(branch))
-    message, problems = _commit_message(options, cwd, stdin)
+    if root is None:
+        state.block(label, [_no_repository(cwd)])
+    else:
+        branch = _current_branch(cwd, state)
+        if branch is not None:
+            state.block(label, validate_branch_name(branch))
+    message, problems = _commit_message(options, cwd, simple)
     state.block(label, problems)
     if message is not None:
         state.block(label, (f"commit message: {error}" for error in validate_message(message)))
@@ -248,7 +283,7 @@ def _check_commit(args: list[Word], cwd: Path | None, stdin: Word | None, state:
 
 
 def _commit_message(
-    options: ParsedOptions, cwd: Path, stdin: Word | None
+    options: ParsedOptions, cwd: Path, simple: SimpleCommand
 ) -> tuple[str | None, list[str]]:
     for option, reason in (
         ("reuse-message", "-C reuses a message the hook cannot verify; use -F <file>"),
@@ -264,7 +299,7 @@ def _commit_message(
     messages = options.values.get("message", [])
     message_file = options.value("file")
     if message_file is not None:
-        text, problems = _read_message_file(message_file, cwd, stdin)
+        text, problems = _read_message_file(message_file, cwd, simple)
         if text is None:
             return None, problems
         messages = [Word(text)]
@@ -281,14 +316,18 @@ def _commit_message(
     return message, []
 
 
-def _read_message_file(word: Word, cwd: Path, stdin: Word | None) -> tuple[str | None, list[str]]:
+def _read_message_file(
+    word: Word, cwd: Path, simple: SimpleCommand
+) -> tuple[str | None, list[str]]:
     if not word.literal:
         return None, ["the file path uses shell expansion; write it literally"]
     if word.text == "-":
-        if stdin is None or not stdin.literal:
+        if simple.stdin is None or not simple.stdin.literal:
             return None, ["stdin is not a literal here-document; write a file and pass its path"]
-        return stdin.text, []
-    path = cwd / word.text
+        return simple.stdin.text, []
+    path = _resolve_path(cwd, word.text, simple.dialect)
+    if path is None:
+        return None, [f"file path '{word.text}' cannot be resolved; use a drive path such as C:/"]
     if not path.is_file():
         return None, [f"message file '{word.text}' does not exist yet; write it in a prior step"]
     try:
@@ -321,7 +360,10 @@ def _check_push(args: list[Word], cwd: Path | None, state: _State) -> None:
     }
     state.block(label, sorted(forbidden))
     if cwd is None:
-        state.block(label, ["the working directory cannot be determined; run git push alone"])
+        state.block(label, [f"{UNKNOWN_DIRECTORY}run git push alone"])
+        return
+    if _git_output(cwd, "rev-parse", "--git-dir") is None:
+        state.block(label, [_no_repository(cwd)])
         return
     branch = _current_branch(cwd, state)
     refspecs = [word.text for word in options.positionals[1:]]
@@ -368,10 +410,10 @@ def _check_gh(simple: SimpleCommand, state: _State) -> None:
         if mutating or (sends_fields and method is None) or options.opaque:
             state.block("gh api", ["write requests through gh api are reserved for the owner"])
     elif path == ("pr", "create"):
-        _check_pr_create(simple.args[2:], simple.stdin, state)
+        _check_pr_create(simple.args[2:], simple, state)
 
 
-def _check_pr_create(args: list[Word], stdin: Word | None, state: _State) -> None:
+def _check_pr_create(args: list[Word], simple: SimpleCommand, state: _State) -> None:
     label = "gh pr create"
     options = parse_options(args, PR_CREATE_SPEC)
     for name, reason in FORBIDDEN_PR_CREATE_FLAGS.items():
@@ -387,30 +429,34 @@ def _check_pr_create(args: list[Word], stdin: Word | None, state: _State) -> Non
         state.block(label, ["pass a literal --title that follows the commit conventions"])
     else:
         state.block(label, (f"title: {error}" for error in validate_title(title.text)))
-    body, problems = _pr_body(options, state.cwd, stdin)
+    body, problems = _pr_body(options, state.cwd, simple)
     state.block(label, problems)
     if body is not None:
         state.block(label, (f"body: {error}" for error in validate_pr_body(body)))
     if state.cwd is None:
-        state.block(label, ["the working directory cannot be determined; run gh alone"])
+        state.block(label, [f"{UNKNOWN_DIRECTORY}run gh alone"])
+        return
+    root = _git_output(state.cwd, "rev-parse", "--show-toplevel")
+    if root is None:
+        state.block(label, [_no_repository(state.cwd)])
         return
     head = options.value("head")
     branch = head.text.split(":")[-1] if head is not None else _current_branch(state.cwd, state)
     if branch is not None:
         state.block(label, (f"head branch: {error}" for error in validate_branch_name(branch)))
     base = options.value("base")
-    state.block(label, _test_change_problems(state.cwd, base.text if base else "main", body))
+    state.block(label, _test_change_problems(Path(root), base.text if base else "main", body))
 
 
 def _pr_body(
-    options: ParsedOptions, cwd: Path | None, stdin: Word | None
+    options: ParsedOptions, cwd: Path | None, simple: SimpleCommand
 ) -> tuple[str | None, list[str]]:
     body = options.value("body")
     body_file = options.value("body-file")
     if body_file is not None:
         if cwd is None:
-            return None, ["the working directory cannot be determined; use an absolute path"]
-        return _read_message_file(body_file, cwd, stdin)
+            return None, []  # the caller blocks the unknown directory
+        return _read_message_file(body_file, cwd, simple)
     if body is None:
         return None, ["pass the description with --body-file <file>"]
     if not body.literal:
@@ -418,12 +464,9 @@ def _pr_body(
     return body.text, []
 
 
-def _test_change_problems(cwd: Path, base: str, body: str | None) -> list[str]:
-    root = _git_output(cwd, "rev-parse", "--show-toplevel")
-    if root is None:
-        return ["not inside a git repository"]
+def _test_change_problems(root: Path, base: str, body: str | None) -> list[str]:
     for ref in (f"origin/{base}", base):
-        if _git_output(Path(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"):
+        if _git_output(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"):
             with contextlib.chdir(root):
                 patterns = load_patterns(Path("pyproject.toml"))
                 changes = changed_tests(f"{ref}..HEAD", patterns)
