@@ -27,7 +27,9 @@ worst case of a four-digit number, so the same rule applies in CI (`--title`) an
 `gh pr create` hook, and it needs no change to the workflows.
 
 Commit headers keep the 72-character limit, and range mode is unchanged: it still counts the
-suffix against 72, which a title within 64 characters always satisfies.
+suffix against 72, which a title within 64 characters always satisfies. Dependabot is the
+exception: CI does not check the length of its titles, nor range mode the headers of its branch
+commits (ADR 0006, ADR 0032).
 
 ## Alternatives
 
@@ -46,5 +48,6 @@ suffix against 72, which a title within 64 characters always satisfies.
   merge because of the suffix.
 - The reserve assumes pull request numbers below 10000. Raise `SQUASH_SUFFIX_RESERVE` when a
   repository passes that, or when the squash title setting changes.
-- Dependabot writes its own titles, and a grouped update can exceed 64 characters. Such a pull
-  request fails the title gate until a person shortens the title.
+- Dependabot writes its own titles, and a grouped update can exceed 64 characters. CI skips the
+  title length for those pull requests (ADR 0006), so the owner shortens a long title when
+  writing the squash message.

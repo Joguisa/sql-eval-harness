@@ -1,4 +1,4 @@
-# ADR 0032: Dependabot commits skip the body width rule
+# ADR 0032: Dependabot commits skip the length rules
 
 - Status: accepted
 - Date: 2026-12-21
@@ -27,9 +27,9 @@ matches `^[0-9]+\+dependabot\[bot\]@users\.noreply\.github\.com$` (`is_dependabo
 `validate_message` takes a keyword-only `check_body_width`, true by default, so the `commit-msg`
 hook, the `git commit` check of the PreToolUse hook, and every other caller keep the old behavior.
 
-Everything else still applies to those commits: the header format, type, imperative mood and
-72-character limit, the blank line after the header, ASCII only (and so no emoji), and the ban on
-attribution lines.
+Everything else still applies to those commits: the header format, type and imperative mood, the
+blank line after the header, ASCII only (and so no emoji), and the ban on attribution lines. The
+72-character header limit also applied until the amendment below.
 
 The address is read with `%ae`, the author address as stored, not `%aE`, which `.mailmap` can
 rewrite. The committer is not consulted: GitHub records itself as the committer of a Dependabot
@@ -44,24 +44,53 @@ there too. Its body is blank by default, so this matters only when the owner wri
 time: a long line in that body is not reported. Every other rule still runs on it, and the
 `squash-message` job and its workflow are unchanged.
 
+## Amendment (2026-12-31): the header limit on branch commits
+
+This widens the exemption above to a second rule. Dependabot also writes headers over the limit:
+"build(deps-dev): bump the dev-tools group across 1 directory with 4 updates" is 75 characters,
+so the width exemption alone leaves such a pull request failing both range checks. Settings in
+`.github/dependabot.yml` can shorten a header, but none bounds its length, because Dependabot
+composes it from the group or dependency names, versions, and counts.
+
+`check_commit_msg.py --range` now also skips the 72-character header limit when both hold:
+
+- the author address is the Dependabot noreply address, and
+- the header does not end with ` (#N)`.
+
+`validate_message` takes a second keyword-only flag, `check_header_length`, true by default.
+
+It is safe because of what reaches `main`. Squash merge discards the branch commits, the only
+ones without the suffix. GitHub adds ` (#N)` to the squash header and records the pull request
+author as its author, so the squash commit of a Dependabot pull request is still measured
+wherever range mode reads it. Length is cosmetic: the format, ASCII, emoji, and attribution
+rules still run.
+
+CI also skips the title length for Dependabot pull requests (ADR 0006), because their titles are
+as long as their commit headers. No gate stops a long squash header before the merge: the title
+typed at merge is the only defense, and a long Dependabot title has to be shortened by hand.
+The `squash-message` job (ADR 0023) reports after the merge a squash header over 72 characters
+that ends with ` (#N)`. A Dependabot squash header whose suffix was removed at merge is not
+measured by any range check, that job included.
+
 ## Forgery and the accepted risk
 
 The author of a commit is a free text field. Anyone who can push a branch can write the
-Dependabot address into a commit and lose the width limit for that commit. This is accepted
+Dependabot address into a commit and lose both length limits for that commit. This is accepted
 because the exemption cannot be used for anything else:
 
-- The rule is cosmetic. A long line is not an injection, a leak, or a policy bypass, and the
-  other rules that matter (ASCII, emoji, attribution, header) still run on the forged commit.
+- The rules are cosmetic. A long line is not an injection, a leak, or a policy bypass, and the
+  other rules that matter (ASCII, emoji, attribution, header format) still run on the forged
+  commit.
 - Squash merge discards the branch commits, so a forged commit leaves no trace in the history
-  that the rule protects.
+  that the rules protect.
 - The pull request still faces the gates that do not depend on the author: gitleaks, the title,
   the test changes check, and `check`. Branch protection requires them before a merge.
 
 The pull request author (`github.event.pull_request.user.login`) is a stronger signal, and ADR
 0006 uses it for the steps that CI skips. It is not used here because the checker also runs
 locally and reads commits, not the event, and because a `--range` argument must stay enough to
-reproduce the CI result. The workflow is unchanged, so `tests/test_workflows.py` still pins that
-the gated steps never mention Dependabot.
+reproduce the CI result. The "Commit messages" step is unchanged, so `tests/test_workflows.py`
+still pins that the gated steps never mention Dependabot.
 
 ## Alternatives
 
@@ -72,6 +101,9 @@ the gated steps never mention Dependabot.
   Both are easier to forge than the author address and they are not what git records as the
   author.
 - **Raise the limit for every commit.** It weakens the rule for people to fix one bot.
+- **Shorten the headers in `.github/dependabot.yml`,** by renaming the `dev-tools` group or
+  dropping `include: scope`. It keeps every rule and fixes today's headers, but a larger update
+  or a second directory can exceed the limit again.
 - **Wrap or rewrite Dependabot's messages.** Dependabot has no option for it, and rewriting its
   commits breaks its ability to update the branch.
 
@@ -79,8 +111,7 @@ the gated steps never mention Dependabot.
 
 - The commit message check of a Dependabot pull request passes once this change is on `main` and
   the pull request is rebased on it: `pr-gates` runs the checker of the base branch, and the
-  `check` job runs the one on the pull request branch. The title gate is separate: a title over 64
-  characters still has to be shortened (ADR 0031).
+  `check` job runs the one on the pull request branch.
 - The exemption keys on data that a committer controls. If the width rule ever protects
   something that a forged commit could harm, such as a tool that parses commit bodies, key the
   exemption on the pull request author as well, or drop it.
