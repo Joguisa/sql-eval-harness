@@ -1,4 +1,4 @@
-"""Dependabot commits are exempt from the body width rule only, by author address (ADR 0032)."""
+"""Dependabot branch commits are exempt from the length rules only, by author address (ADR 0032)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ DEPENDABOT_EMAIL = "49699333+dependabot[bot]@users.noreply.github.com"
 HUMAN_EMAIL = "person@example.com"
 N_TILDE = chr(0x00F1)
 LONG_URL = "https://github.com/astral-sh/ruff/compare/" + "x" * 150
+LONG_HEADER = "build(deps-dev): bump the dev-tools group across 1 directory with 4 updates"
 
 LOOK_ALIKES = [
     "dependabot[bot]@users.noreply.github.com",
@@ -37,7 +38,7 @@ DEPENDABOT_VIOLATIONS = {
     "non-ASCII character": f"build(deps): bump ruff\n\nUpdates ruff for Espa{N_TILDE}a.",
     "attribution trailer": "build(deps): bump ruff\n\nCo-Authored-By: Someone <s@example.org>",
     "generated with": "build(deps): bump ruff\n\nGenerated with Some Tool",
-    "header too long": "build(deps): bump " + "a" * 60,
+    "squash header too long": f"{LONG_HEADER} (#16)",
     "header format": "Bump ruff from 0.17.6 to 0.17.7",
     "uppercase description": "build(deps): Bump ruff",
     "missing blank line": "build(deps): bump ruff\nglued body line",
@@ -178,6 +179,36 @@ def test_range_mode_judges_each_commit_by_its_own_author(
     commit(git, tmp_path, dependabot_message, DEPENDABOT_EMAIL, "dependabot[bot]")
     commit(git, tmp_path, f"build(deps): bump ruff\n\n{LONG_URL}\n", HUMAN_EMAIL)
     assert main(["--range", "base..HEAD"]) == 1
+
+
+def test_long_dependabot_header_without_the_squash_suffix_passes(
+    git: GitRunner, base_commit: None, tmp_path: Path
+) -> None:
+    assert len(LONG_HEADER) == 75
+    commit(git, tmp_path, LONG_HEADER, DEPENDABOT_EMAIL, "dependabot[bot]")
+    assert main(["--range", "base..HEAD"]) == 0
+
+
+def test_same_long_header_from_another_author_fails(
+    git: GitRunner,
+    base_commit: None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commit(git, tmp_path, LONG_HEADER, HUMAN_EMAIL)
+    assert main(["--range", "base..HEAD"]) == 1
+    assert "header is 75 characters" in capsys.readouterr().err
+
+
+def test_long_dependabot_squash_header_fails(
+    git: GitRunner,
+    base_commit: None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commit(git, tmp_path, f"{LONG_HEADER} (#16)", DEPENDABOT_EMAIL, "dependabot[bot]")
+    assert main(["--range", "base..HEAD"]) == 1
+    assert "header is 81 characters" in capsys.readouterr().err
 
 
 def test_exact_dependabot_address_is_recognized() -> None:

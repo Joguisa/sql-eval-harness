@@ -19,9 +19,11 @@ MAX_TITLE_LENGTH = MAX_HEADER_LENGTH - SQUASH_SUFFIX_RESERVE
 HEADER_PATTERN = re.compile(
     r"^(?P<type>[a-z]+)(?:\((?P<scope>[a-z0-9][a-z0-9._/-]*)\))?(?P<breaking>!)?: (?P<desc>.+)$"
 )
-# The bot's commits are exempt from the body width rule only. The address is the author's, which any
-# committer can set, so the rule must stay cosmetic (ADR 0032).
+# The bot's branch commits are exempt from the two length rules only. The address is the author's,
+# which any committer can set, so the exempt rules must stay cosmetic (ADR 0032).
 DEPENDABOT_AUTHOR = re.compile(r"^[0-9]+\+dependabot\[bot\]@users\.noreply\.github\.com$")
+# GitHub adds this suffix on squash; such a header reaches main, so it keeps the limit.
+SQUASH_SUFFIX = re.compile(r" \(#[0-9]+\)$")
 SCISSORS_LINE = "# ------------------------ >8 ------------------------"
 
 ATTRIBUTION_PATTERNS = (
@@ -62,10 +64,10 @@ def strip_git_comments(message: str) -> str:
     return "\n".join(kept).strip("\n")
 
 
-def validate_header(header: str) -> list[str]:
+def validate_header(header: str, *, check_length: bool = True) -> list[str]:
     """Return the violations of a commit header or pull request title."""
     errors = _non_ascii_errors(header)
-    if len(header) > MAX_HEADER_LENGTH:
+    if check_length and len(header) > MAX_HEADER_LENGTH:
         errors.append(f"header is {len(header)} characters; the maximum is {MAX_HEADER_LENGTH}")
     match = HEADER_PATTERN.match(header)
     if match is None:
@@ -80,10 +82,10 @@ def validate_header(header: str) -> list[str]:
     return errors
 
 
-def validate_title(title: str) -> list[str]:
+def validate_title(title: str, *, check_length: bool = True) -> list[str]:
     """Return the violations of a pull request title, which must leave room for ' (#N)'."""
-    errors = validate_header(title)
-    if MAX_TITLE_LENGTH < len(title) <= MAX_HEADER_LENGTH:
+    errors = validate_header(title, check_length=check_length)
+    if check_length and MAX_TITLE_LENGTH < len(title) <= MAX_HEADER_LENGTH:
         errors.append(
             f"title is {len(title)} characters; the maximum is {MAX_TITLE_LENGTH} so that the "
             f"squash suffix ' (#N)' keeps the commit header within {MAX_HEADER_LENGTH}"
@@ -106,16 +108,18 @@ def is_dependabot_author(email: str) -> bool:
     return DEPENDABOT_AUTHOR.fullmatch(email) is not None
 
 
-def validate_message(message: str, *, check_body_width: bool = True) -> list[str]:
+def validate_message(
+    message: str, *, check_body_width: bool = True, check_header_length: bool = True
+) -> list[str]:
     """Return the violations of a commit message exactly as it is stored.
 
-    check_body_width=False skips only the body line width rule; every other rule still applies.
+    Each check_ flag set to False skips only that length rule; every other rule still applies.
     """
     cleaned = message.strip("\n")
     if not cleaned.strip():
         return ["commit message is empty"]
     lines = cleaned.splitlines()
-    errors = validate_header(lines[0])
+    errors = validate_header(lines[0], check_length=check_header_length)
     body_lines = lines[1:]
     if body_lines and body_lines[0].strip():
         errors.append("the header must be followed by a blank line")
@@ -127,6 +131,14 @@ def validate_message(message: str, *, check_body_width: bool = True) -> list[str
             )
     errors.extend(_attribution_errors(lines))
     return errors
+
+
+def _validate_commit(message: str, author_email: str) -> list[str]:
+    if not is_dependabot_author(author_email):
+        return validate_message(message)
+    header = next(iter(message.strip("\n").splitlines()), "")
+    squashed = SQUASH_SUFFIX.search(header.rstrip()) is not None
+    return validate_message(message, check_body_width=False, check_header_length=squashed)
 
 
 def _description_errors(description: str) -> list[str]:
@@ -201,20 +213,25 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("message_file", nargs="?", type=Path, help="file with a commit message")
     group.add_argument("--range", dest="revision_range", help="git revision range, e.g. A..B")
     group.add_argument("--title", help="pull request title")
+    parser.add_argument(
+        "--ignore-title-length",
+        action="store_true",
+        help="with --title, skip the length limits, for titles the author cannot choose",
+    )
     args = parser.parse_args(argv)
+    if args.ignore_title_length and args.title is None:
+        parser.error("--ignore-title-length needs --title")
 
     try:
         if args.title is not None:
-            errors = validate_title(args.title)
+            errors = validate_title(args.title, check_length=not args.ignore_title_length)
             _report("title", errors)
             failed = bool(errors)
         elif args.revision_range is not None:
             failed = False
             commits = _commits_in_range(args.revision_range)
             for sha, author_email, message in commits:
-                errors = validate_message(
-                    message, check_body_width=not is_dependabot_author(author_email)
-                )
+                errors = _validate_commit(message, author_email)
                 _report(sha[:12], errors)
                 failed = failed or bool(errors)
             print(f"checked {len(commits)} commit(s) in {args.revision_range}")
