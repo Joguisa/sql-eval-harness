@@ -14,7 +14,7 @@ than the 100-column body rule (the grouped actions update of pull request #17 ha
 a required check blocks it from merging.
 
 ADR 0006 already exempts the branch name and description steps by pull request author. This
-decision is narrower: one rule, inside the checker, decided per commit.
+decision is narrower: length rules only, inside the checker, decided per commit.
 
 The repository merges by squash with the title `PR_TITLE` and an empty message
 (`MERGE_SETTINGS` in `setup_repo.py`), and merge commits and rebase merges are disabled. The
@@ -41,14 +41,16 @@ The range check also runs on every push to `main`
 (`.github/workflows/main-commits.yml`, ADR 0023). GitHub records the pull request author as the
 author of a squash commit, so the squash commit of a Dependabot pull request skips the width rule
 there too. Its body is blank by default, so this matters only when the owner writes one at merge
-time: a long line in that body is not reported. Every other rule still runs on it, and the
-`squash-message` job and its workflow are unchanged.
+time: a long line in that body is not reported. Every other rule still runs on it while its header
+ends with ` (#N)` (see the amendment below), and the `squash-message` job and its workflow are
+unchanged.
 
 ## Amendment (2026-12-31): the header limit on branch commits
 
 This widens the exemption above to a second rule. Dependabot also writes headers over the limit:
-"build(deps-dev): bump the dev-tools group across 1 directory with 4 updates" is 75 characters,
-so the width exemption alone leaves such a pull request failing both range checks. Settings in
+"build(deps-dev): bump the dev-tools group across 1 directory with 4 updates", from a pull
+request of agentic-repo-template, is 75 characters, so the width exemption alone leaves such a
+pull request failing both range checks. Settings in
 `.github/dependabot.yml` can shorten a header, but none bounds its length, because Dependabot
 composes it from the group or dependency names, versions, and counts.
 
@@ -59,8 +61,8 @@ composes it from the group or dependency names, versions, and counts.
 
 `validate_message` takes a second keyword-only flag, `check_header_length`, true by default.
 
-It is safe because of what reaches `main`. Squash merge discards the branch commits, the only
-ones without the suffix. GitHub adds ` (#N)` to the squash header and records the pull request
+It is safe because of what reaches `main`. Squash merge discards the branch commits, which carry
+no suffix. GitHub adds ` (#N)` to the squash header and records the pull request
 author as its author, so the squash commit of a Dependabot pull request is still measured
 wherever range mode reads it. Length is cosmetic: the format, ASCII, emoji, and attribution
 rules still run.
@@ -112,7 +114,7 @@ still pins that the gated steps never mention Dependabot.
 - The commit message check of a Dependabot pull request passes once this change is on `main` and
   the pull request is rebased on it: `pr-gates` runs the checker of the base branch, and the
   `check` job runs the one on the pull request branch.
-- The exemption keys on data that a committer controls. If the width rule ever protects
+- The exemption keys on data that a committer controls. If a length rule ever protects
   something that a forged commit could harm, such as a tool that parses commit bodies, key the
   exemption on the pull request author as well, or drop it.
 - Dependabot messages can contain release notes with non-ASCII text or a line that looks like an
