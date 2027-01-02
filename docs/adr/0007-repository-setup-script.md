@@ -62,6 +62,6 @@ available on private repositories, so classic branch protection is used.
 - Renaming a CI job or a CodeQL language requires updating `REQUIRED_CHECKS` in the same pull
   request; the test fails otherwise. A required check that never reports blocks every merge.
 - Dependabot pull requests must also pass the required checks; ADR 0006 limits their exemption
-  to two `pr-gates` steps.
+  to the branch name, the description, and the title length.
 - Revisit when rulesets become available for this account type, or when a second maintainer makes
   code owner review practical by default.

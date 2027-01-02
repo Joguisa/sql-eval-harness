@@ -26,9 +26,11 @@ the system Python, as `pr-gates` does. It reports after the merge; it cannot pre
 - It is its own workflow because `ci.yml` cancels runs in progress on the same ref, and two
   merges close together would leave the first commit unchecked.
 - It checks only the pushed commits, so the five existing violations are not reported again.
-- The workflow adds no exemption for Dependabot: the squash body is blank by default, and the
-  title has to pass the pull request title gate. The checker itself skips the body line width,
-  and only that, for commits authored by Dependabot, squash commits included (ADR 0032).
+- The workflow adds no exemption for Dependabot: the squash body is blank by default. The checker
+  itself skips the body line width for commits authored by Dependabot, squash commits included,
+  and keeps the header limit on a header that ends with ` (#N)` (ADR 0032). The pull request
+  title gate does not limit the length of Dependabot titles (ADR 0006), so this workflow reports
+  a long one that was not shortened at merge time.
 
 The squash title gains a ` (#N)` suffix that GitHub appends and the checker counts. The number
 is not known when the title is written, so the pull request title gate reserves room for a

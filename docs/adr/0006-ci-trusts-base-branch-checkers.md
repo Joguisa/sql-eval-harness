@@ -37,16 +37,20 @@ to a personal account.
    `--require-code-owner-review`, off by default, because with a single owner it would block the
    owner's own merges.
 6. Pull requests opened by Dependabot skip two `pr-gates` steps, the branch name and the
-   description, because Dependabot names branches `dependabot/...` and writes its own
-   description, and neither can be configured. The condition is
+   description, and the length rule of the title step. The two steps are skipped because
+   Dependabot names branches `dependabot/...` and writes its own description, and neither can be
+   configured. The condition is
    `github.event.pull_request.user.login != 'dependabot[bot]'`: the pull request author, which
    only the Dependabot app can be. It never uses `github.actor`, which is the account that
-   triggered the run, so a person re-running a job does not change the outcome. The title
-   (`build(deps):` and `ci(deps):` prefixes in `.github/dependabot.yml`), commit messages,
-   emoji, test changes, `just check`, and gitleaks still apply. The one exception inside commit
-   messages is the body line width, which the checker skips for commits authored by the
-   Dependabot address (ADR 0032). `tests/test_workflows.py` pins
-   the condition, the two exempt steps, and the absence of `github.actor`.
+   triggered the run, so a person re-running a job does not change the outcome. The title is
+   still checked (`build(deps):` and `ci(deps):` prefixes in `.github/dependabot.yml`), except
+   for its length: Dependabot composes titles such as "... across 1 directory with 4 updates",
+   and no setting bounds their length. A second title step, run only for that author, passes
+   `--ignore-title-length`; the squash title typed at merge is the remaining limit (ADR 0032).
+   Commit messages, emoji, test changes, `just check`, and gitleaks still apply. Inside commit
+   messages the checker skips the body line width, and the header length of headers without
+   ` (#N)`, for commits authored by the Dependabot address (ADR 0032). `tests/test_workflows.py`
+   pins the conditions, the exempt steps, and the absence of `github.actor`.
 
 ## Alternatives
 

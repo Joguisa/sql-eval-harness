@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 DEPENDABOT_EXEMPTION = "github.event.pull_request.user.login != 'dependabot[bot]'"
-EXEMPT_STEPS = ("Pull request description", "Branch name")
+EXEMPT_STEPS = ("Pull request title", "Pull request description", "Branch name")
+DEPENDABOT_TITLE_STEP = "Dependabot pull request title"
 GATED_STEPS = (
-    "Pull request title",
     "Commit messages",
     "No emoji",
     "Existing tests changed only with a justification",
@@ -63,7 +63,7 @@ def test_checkouts_do_not_persist_credentials(workflow: Path) -> None:
 
 def test_pr_gates_run_only_base_branch_checkers() -> None:
     steps = ci_steps()
-    for name in (*EXEMPT_STEPS, *GATED_STEPS):
+    for name in (*EXEMPT_STEPS, DEPENDABOT_TITLE_STEP, *GATED_STEPS):
         run = steps[name].split("run:", 1)[1]
         assert '"$CHECKS/' in run, name
         assert "uv " not in run, name
@@ -78,6 +78,14 @@ def test_dependabot_exemption_keys_on_the_pull_request_author() -> None:
         assert "dependabot" not in steps[name], name
     # github.actor is whoever triggered the run, for example a maintainer re-running a job.
     assert "github.actor" not in CI.read_text(encoding="utf-8")
+
+
+def test_dependabot_titles_are_checked_except_for_their_length() -> None:
+    steps = ci_steps()
+    step = steps[DEPENDABOT_TITLE_STEP]
+    assert "github.event.pull_request.user.login == 'dependabot[bot]'" in step
+    assert '--title "$PR_TITLE" --ignore-title-length' in step
+    assert "--ignore-title-length" not in steps["Pull request title"]
 
 
 @pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)

@@ -60,8 +60,10 @@ response cache to `.evalcache/` (ADR 0020).
   and coverage of the changed lines (informational).
 - **Commits, branches, and pull requests**: Conventional Commits in ASCII without attribution,
   `type/short-kebab-description` branches, and the pull request template. A pull request title is
-  limited to 64 characters to leave room for the squash suffix ` (#N)` (ADR 0031), and Dependabot
-  commits skip the body line width and nothing else (ADR 0032). See [CLAUDE.md](CLAUDE.md).
+  limited to 64 characters to leave room for the squash suffix ` (#N)` (ADR 0031). Of the commit
+  and title rules, Dependabot is exempt only from length limits: the body line width, the header
+  limit of its branch commits, and the title limit in CI (ADR 0032). CI also skips its branch
+  name and description (ADR 0006). See [CLAUDE.md](CLAUDE.md).
 - **Protected tests**: existing tests change only with a `Test changes` justification.
 - **Agent guardrails**: Claude Code settings and hooks block pushes to `main`, force pushes,
   `--no-verify`, and malformed commits or pull requests; a PostToolUse hook formats edited
@@ -124,7 +126,7 @@ This project's own decisions (new ones copy [docs/adr/0000-template.md](docs/adr
 - [ADR 0022: Own the run store and response cache contracts in the application layer](docs/adr/0022-ports-for-the-run-store-and-the-response-cache.md)
 - [ADR 0023: Check the squash commit message after it lands on main](docs/adr/0023-check-the-squash-commit-message-on-main.md)
 - [ADR 0031: Pull request titles leave room for the squash suffix](docs/adr/0031-pull-request-title-leaves-room-for-the-squash-suffix.md)
-- [ADR 0032: Dependabot commits skip the body width rule](docs/adr/0032-dependabot-commits-skip-the-body-width-rule.md)
+- [ADR 0032: Dependabot commits skip the length rules](docs/adr/0032-dependabot-commits-skip-the-body-width-rule.md)
 
 ## License
 

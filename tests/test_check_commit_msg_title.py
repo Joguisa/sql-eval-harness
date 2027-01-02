@@ -65,6 +65,24 @@ def test_title_mode_applies_the_title_limit(capsys: pytest.CaptureFixture[str]) 
     assert "squash suffix" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("length", [65, 75, 120])
+def test_title_length_can_be_ignored(length: int) -> None:
+    assert main(["--title", title_of_length(length), "--ignore-title-length"]) == 0
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Bump ruff", "build(deps): Bump " + "a" * 70, "build(deps): bump " + chr(0x00F1) * 70],
+)
+def test_ignoring_the_length_keeps_every_other_title_rule(title: str) -> None:
+    assert main(["--title", title, "--ignore-title-length"]) == 1
+
+
+def test_ignoring_the_title_length_needs_a_title() -> None:
+    with pytest.raises(SystemExit):
+        main(["--range", "HEAD..HEAD", "--ignore-title-length"])
+
+
 @pytest.fixture
 def pr_repo(git_repo: Path, git: GitRunner, tmp_path: Path) -> Path:
     remote = tmp_path / "remote.git"

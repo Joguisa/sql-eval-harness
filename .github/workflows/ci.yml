@@ -63,15 +63,22 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
 
+      # Dependabot cannot follow the branch and description conventions, and no setting bounds the
+      # length of its titles. The exemptions key on the pull request author, which only the
+      # Dependabot app can be, never on the account that triggered the run (ADR 0006).
       - name: Pull request title
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' }}
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: python -E -s "$CHECKS/check_commit_msg.py" --title "$PR_TITLE"
 
-      # Dependabot cannot follow the branch and description conventions. The exemption keys on the
-      # pull request author, which only the Dependabot app can be, never on the account that
-      # triggered the run (ADR 0006).
+      - name: Dependabot pull request title
+        if: ${{ !cancelled() && github.event.pull_request.user.login == 'dependabot[bot]' }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: >-
+          python -E -s "$CHECKS/check_commit_msg.py" --title "$PR_TITLE" --ignore-title-length
+
       - name: Pull request description
         if: ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: python -E -s "$CHECKS/check_pr_body.py" "$RUNNER_TEMP/pr-body.md"
