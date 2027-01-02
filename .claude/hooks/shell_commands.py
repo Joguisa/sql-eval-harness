@@ -33,6 +33,7 @@ PS_HERE_STRING = re.compile(
     r"(?P=q)@",
     re.DOTALL,
 )
+MSYS_DRIVE_PATH = re.compile(r"/([A-Za-z])(?:/(.*))?", re.DOTALL)
 PS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "a": "\a", "b": "\b", "f": "\f"}
 EXPANSION_IN_TEXT = re.compile(r"[`\\]|\$[A-Za-z_({:?$]")
 
@@ -57,6 +58,7 @@ class SimpleCommand:
     env: list[str] = field(default_factory=list)
     stdin: Word | None = None
     opaque: str | None = None
+    dialect: Dialect = "bash"
 
     @property
     def name(self) -> str:
@@ -78,6 +80,17 @@ def program_name(word: Word) -> str:
         if name.endswith(extension):
             return name[: -len(extension)]
     return name
+
+
+def native_path(text: str, dialect: Dialect, *, windows: bool) -> str | None:
+    """Return a path argument as Windows reads it; None when only the MSYS mount table knows."""
+    # Only Git Bash on Windows rewrites these: elsewhere "/c/repo" is an ordinary path.
+    if not windows or dialect != "bash" or not text.startswith("/") or text.startswith("//"):
+        return text
+    drive = MSYS_DRIVE_PATH.fullmatch(text)
+    if drive is None:
+        return None
+    return f"{drive[1].upper()}:/{drive[2] or ''}"
 
 
 def iter_commands(source: str, dialect: Dialect, depth: int = 0) -> Iterator[SimpleCommand]:
@@ -574,7 +587,7 @@ def _unwrap(command: SimpleCommand, dialect: Dialect, depth: int) -> Iterator[Si
     words, env = _strip_prefixes(list(command.words), list(command.env), dialect)
     if not words:
         return
-    unwrapped = SimpleCommand(words=words, env=env, stdin=command.stdin)
+    unwrapped = SimpleCommand(words=words, env=env, stdin=command.stdin, dialect=dialect)
     inner = _wrapped_script(unwrapped, dialect)
     if inner is None:
         yield unwrapped

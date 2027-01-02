@@ -37,6 +37,14 @@ with exit code 2, but a hook that fails to start or times out is a non-blocking 
    implementation of each rule.
 7. Every deny rule exists for both `Bash` and `PowerShell`; a scoped Bash rule alone turns the
    PowerShell tool off without a warning.
+8. `git commit`, `git push`, and `gh pr create` are blocked when the working directory the hook
+   tracks cannot be determined or holds no git repository at the time of the call, instead of
+   skipping the branch, emoji, tag, or test change checks. The hook tracks directory commands
+   (`cd`, `pushd`, `Set-Location`, and their aliases) and `git -C`; other ways of changing
+   directory are listed as known gaps in `docs/AGENT_WORKFLOW.md`. On Windows, Git Bash drive
+   paths (`/c/repo`) in those commands and in message and body file arguments are read as
+   `C:/repo`; other rooted paths such as `/tmp` depend on the MSYS mount table and count as
+   unresolved.
 
 ## Alternatives
 
@@ -56,6 +64,8 @@ with exit code 2, but a hook that fails to start or times out is a non-blocking 
 - The `*--no-verify*` deny rule matches message text too, so messages are passed through files.
 - Each shell call pays the hook start-up cost: about 0.1 to 0.2 s, and about 0.5 s for a guarded
   commit, which scans the repository for emoji.
+- A call that creates its directory, or a repository outside an existing one, and then commits in
+  it (`git init && git commit`) is blocked; the two steps run as separate calls.
 - The parser is an approximation of three shells. Commands hidden in script files or
   interpreters remain out of reach; the server-side layers in T2 cover `main`.
 - Tested with Claude Code 2.1.340. Hook and permission behavior depends on the installed version
